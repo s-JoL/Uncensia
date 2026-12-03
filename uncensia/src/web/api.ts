@@ -124,7 +124,18 @@ async function request<T>(
   adoptRotatedToken(response);
   if (response.status === 204) return undefined as T;
   const text = await response.text();
-  const parsed = text ? (JSON.parse(text) as unknown) : {};
+  let parsed: unknown = {};
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as unknown;
+    } catch {
+      throw new ApiError(
+        response.status || 502,
+        "bad_gateway",
+        response.ok ? "服务器返回了无法解析的响应" : `无法连接服务（HTTP ${response.status}），请确认服务与隧道已启动`,
+      );
+    }
+  }
   if (!response.ok) {
     const error = (parsed as { error?: { code?: string; message?: string } }).error;
     throw new ApiError(response.status, error?.code ?? "error", error?.message ?? `Request failed (${response.status})`);

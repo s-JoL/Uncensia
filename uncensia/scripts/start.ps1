@@ -100,8 +100,8 @@ if (-not $Local) {
   $config = Join-Path $tunnelDir "config.yml"
   if (Test-Path $exe) {
     $tunnel = Start-Process -FilePath $exe `
-      -ArgumentList "--config", "`"$config`"", "tunnel", "run" `
-      -WindowStyle Hidden -PassThru `
+      -ArgumentList "--config", "`"$config`"", "tunnel", "--disable-path-normalization=false", "run" `
+      -WorkingDirectory $tunnelDir -WindowStyle Hidden -PassThru `
       -RedirectStandardOutput (Join-Path $runDir "tunnel.log") `
       -RedirectStandardError (Join-Path $runDir "tunnel.err.log")
     $tunnel.Id | Set-Content (Join-Path $runDir "tunnel.pid")
