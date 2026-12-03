@@ -478,6 +478,12 @@ await check("with an authenticator enrolled, the confirmation needs both halves"
   return "the access code on its own is refused once a second factor exists";
 });
 
+await check("static route rejects malformed percent-encoding cleanly", async () => {
+  const malformed = await app.request("http://uncensia.test/%E0%A4%A");
+  assert(malformed.status === 400, `malformed path answered ${malformed.status}`);
+  return "malformed path → 400";
+});
+
 await services.close();
 fs.rmSync(sandbox, { recursive: true, force: true });
 console.log(failures ? `\n${failures} auth check(s) failed` : "\nall auth checks passed");

@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { Config } from "../config.ts";
 import type { Store } from "../store/store.ts";
 import type { FileRecord } from "@shared/types.ts";

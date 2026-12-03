@@ -329,8 +329,33 @@ function Workspace({ bootstrap, reload }: { bootstrap: Bootstrap; reload: () => 
   const [hits, setHits] = useState<ConversationSearchHit[]>([]);
   const [searchError, setSearchError] = useState("");
   const [pendingDelete, setPendingDelete] = useState<ConversationSummary | null>(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState("");
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const { screen, conversationId: activeId } = route;
   const searching = query.trim().length > 0;
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCmdQuery("");
+        setCmdOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Hide the mobile bottom tab bar when the on-screen virtual keyboard opens
+  // so it never overlaps the chat composer on phones.
+  useEffect(() => {
+    const vp = window.visualViewport;
+    if (!vp) return;
+    const check = () => setKeyboardOpen(window.innerHeight - vp.height > 140);
+    vp.addEventListener("resize", check);
+    return () => vp.removeEventListener("resize", check);
+  }, []);
 
   const navigate = useCallback((next: Route, replace = false) => {
     setRoute(next);
@@ -588,6 +613,58 @@ function Workspace({ bootstrap, reload }: { bootstrap: Bootstrap; reload: () => 
         }
       />
 
+      <Modal
+        open={cmdOpen}
+        onOpenChange={setCmdOpen}
+        title={uiText("快速跳转（⌘K）")}
+      >
+        <div className="flex flex-col gap-3">
+          <Input
+            autoFocus
+            value={cmdQuery}
+            placeholder={uiText("搜索对话、切换页面或新建对话…")}
+            onChange={(event) => setCmdQuery(event.target.value)}
+          />
+          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+            {!cmdQuery.trim() ? (
+              <button
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
+                onClick={() => { setCmdOpen(false); navigate({ screen: "chat", conversationId: "" }); }}
+              >
+                <Plus className="size-4 text-primary" />
+                {uiText("新对话")}
+              </button>
+            ) : null}
+            {NAV.filter((item) => !cmdQuery.trim() || item.label.toLowerCase().includes(cmdQuery.trim().toLowerCase())).map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
+                onClick={() => {
+                  setCmdOpen(false);
+                  navigate(id === "chat" ? { screen: "chat", conversationId: activeId || lastChatId.current } : { screen: id, conversationId: "" });
+                }}
+              >
+                <Icon className="size-4 text-muted-foreground" />
+                {label}
+              </button>
+            ))}
+            {(conversations ?? [])
+              .filter((c) => !cmdQuery.trim() || displayTitle(c.title).toLowerCase().includes(cmdQuery.trim().toLowerCase()))
+              .slice(0, 12)
+              .map((c) => (
+                <button
+                  key={c.id}
+                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-accent"
+                  onClick={() => { setCmdOpen(false); navigate({ screen: "chat", conversationId: c.id }); }}
+                >
+                  <MessagesSquare className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{displayTitle(c.title)}</span>
+                </button>
+              ))}
+          </div>
+        </div>
+      </Modal>
+
       <main className="flex min-w-0 flex-1 flex-col">
         {screen === "chat" ? (
           <Chat
@@ -612,6 +689,41 @@ function Workspace({ bootstrap, reload }: { bootstrap: Bootstrap; reload: () => 
             {screen === "files" || screen === "memory" ? <Library key={screen} initialTab={screen === "memory" ? "memory" : "files"} onOpenRail={() => setRailOpen(true)} /> : null}
           </Suspense>
         )}
+        {!keyboardOpen ? (
+          <nav
+            aria-label={uiText("底部导航")}
+            className="flex shrink-0 items-center justify-around border-t bg-background/95 px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur md:hidden"
+          >
+            {([
+              { id: "chat" as Screen, label: uiText("对话"), icon: MessagesSquare },
+              { id: "studio" as Screen, label: uiText("创作台"), icon: Images },
+              { id: "files" as Screen, label: uiText("资料库"), icon: FolderClosed },
+              { id: "settings" as Screen, label: uiText("设置"), icon: Settings2 },
+            ]).map(({ id, label, icon: Icon }) => {
+              const current = screen === id || (id === "files" && (screen === "memory" || screen === "projects"));
+              return (
+                <button
+                  key={id}
+                  aria-current={current ? "page" : undefined}
+                  className={cn(
+                    "flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] transition-colors",
+                    current ? "font-medium text-primary" : "text-muted-foreground",
+                  )}
+                  onClick={() =>
+                    navigate(
+                      id === "chat"
+                        ? { screen: "chat", conversationId: activeId || lastChatId.current }
+                        : { screen: id, conversationId: "" },
+                    )
+                  }
+                >
+                  <Icon className="size-5" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        ) : null}
       </main>
     </div>
   );

@@ -5,6 +5,8 @@
  * Sources: https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md
  *          https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md
  * The original document is never rewritten; unsupported fields are reported. */
+import type { LorebookEntry, RoleplayContext } from "./types.ts";
+
 export interface CharacterCardPreview {
   name: string;
   character: string;
@@ -14,6 +16,8 @@ export interface CharacterCardPreview {
   opening: string;
   /** Lorebook entries flattened into setting text, or "" when there are none. */
   lore: string;
+  /** Structured lorebook entries for keyword-triggered injection. */
+  lorebookEntries?: LorebookEntry[];
   creatorNotes: string;
   notices: string[];
 }
@@ -106,6 +110,14 @@ export function previewCharacterCard(text: string): CharacterCardPreview {
   if (str("system_prompt") || str("post_history_instructions")) notices.push("额外提示指令未应用；通用指令和写作方式保持原值。");
   const book = data.character_book as { entries?: Array<Record<string, unknown>> } | undefined;
   const entries = Array.isArray(book?.entries) ? book.entries.filter(entry => entry && entry.enabled !== false && typeof entry.content === "string" && (entry.content as string).trim()) : [];
+  const lorebookEntries: LorebookEntry[] = entries.map((entry, idx) => ({
+    id: `lb_${idx + 1}`,
+    name: typeof entry.name === "string" ? entry.name.trim() : typeof entry.comment === "string" ? entry.comment.trim() : undefined,
+    keys: Array.isArray(entry.keys) ? (entry.keys as unknown[]).filter((k): k is string => typeof k === "string").map(k => k.trim()).filter(Boolean) : [],
+    content: prose(entry.content as string),
+    enabled: true,
+    constant: Boolean(entry.constant),
+  }));
   let lore = entries.map(entry => {
     const keys = Array.isArray(entry.keys) ? (entry.keys as unknown[]).filter(key => typeof key === "string").join(" / ") : "";
     return `${keys ? `【${keys}】` : "-"} ${prose(entry.content as string)}`;
@@ -114,7 +126,7 @@ export function previewCharacterCard(text: string): CharacterCardPreview {
     lore = lore.slice(0, LORE_MAX_CHARS);
     notices.push("世界书较长，只放入了前面的部分。");
   }
-  if (entries.length) notices.push(`世界书 ${entries.length} 条已作为常驻设定放进“世界”，不会按关键词触发。`);
+  if (entries.length) notices.push(`世界书 ${entries.length} 条已解析，可按关键词动态触发或保留在世界设定中。`);
   const extensions = data.extensions;
   if (extensions && typeof extensions === "object" && Object.keys(extensions).length) notices.push("扩展功能未启用，原始数据仍在原文件中。");
   const character = [name, prose(str("description")), prose(str("personality"))].filter(Boolean).join("\n\n");
@@ -122,5 +134,38 @@ export function previewCharacterCard(text: string): CharacterCardPreview {
   const examples = prose(str("mes_example"));
   const opening = prose(str("first_mes"));
   if ([character, scene, examples, opening, lore].some(value => /\{\{[^}]+\}\}/.test(value))) notices.push("除角色名外的模板标记（如 {{user}}）保留为文本，请在草稿中按需填写。");
-  return { name, character, scene, examples, opening, lore, creatorNotes: str("creator_notes"), notices };
+  return { name, character, scene, examples, opening, lore, lorebookEntries, creatorNotes: str("creator_notes"), notices };
+}
+
+/** Export a conversation's roleplay settings and lorebook as Character Card V3 JSON. */
+export function exportCharacterCardV3(input: {
+  name: string;
+  roleplay: RoleplayContext;
+  lorebook?: LorebookEntry[];
+}) {
+  const name = input.name.trim() || "Character";
+  const entries = (input.lorebook ?? []).map((entry, idx) => ({
+    id: idx,
+    keys: entry.keys,
+    content: entry.content,
+    enabled: entry.enabled,
+    constant: Boolean(entry.constant),
+    name: entry.name ?? "",
+    insertion_order: idx,
+  }));
+  return {
+    spec: "chara_card_v3",
+    spec_version: "3.0",
+    data: {
+      name,
+      description: input.roleplay.character,
+      personality: "",
+      scenario: input.roleplay.scene,
+      first_mes: "",
+      mes_example: input.roleplay.examples ?? "",
+      creator_notes: [input.roleplay.world, input.roleplay.style].filter(Boolean).join("\n\n"),
+      tags: ["uncensia"],
+      character_book: entries.length ? { name: `${name} Lorebook`, entries } : undefined,
+    },
+  };
 }

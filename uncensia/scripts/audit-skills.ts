@@ -123,7 +123,7 @@ await check("an empty library adds nothing to the prompt", async () => {
 });
 
 function readerFor(library: UncensiaSkill[], context: SkillRuntimeContext = {}) {
-  const reader = createReadTool(sandbox);
+  const reader = createReadTool(sandbox) as never;
   return withSkillContext(reader, library, context, reader);
 }
 async function readSkill(reader: ReturnType<typeof readerFor>, library: UncensiaSkill[], name: string) {

@@ -11,21 +11,40 @@ const defaults = { providerId: "siray", apiMode: "siray-media" as const, enabled
 function row(model: string, name: string, kind: "image" | "video", ops: ModelInput["ops"], siray: SirayProfile, options: Pick<ModelInput, "enabled" | "agentTool"> = { enabled: true, agentTool: false }): ModelInput {
   return { ...defaults, ...options, id: `siray:${model.split("/")[1]}`, name: `${name} · Siray`, model, kind, ops, params: { siray } };
 }
+const SEEDREAM_SIZES = ["1024x1024", "1152x864", "864x1152", "1424x800", "800x1424", "1248x832", "832x1248", "1568x672", "2048x2048", "2368x1776", "1776x2368", "2816x1584", "1584x2816", "2496x1664", "1664x2496", "3136x1344"];
+const SEEDREAM_BACKGROUND: JsonSchema = { ...choice("背景", ["auto", "transparent", "opaque"]), default: "auto", description: "Use transparent for native alpha PNG cut-outs." };
+
 export const sirayModels: ModelInput[] = [
-  row("bytedance/seedream-5.0-pro-i2i-spicy", "Seedream 5.0 Pro Spicy · I2I", "image", ["image_to_image"], {
+  row("bytedance/seedream-5.5-i2i-spicy", "Seedream 5.5 Spicy · I2I", "image", ["image_to_image"], {
     sources: "images", maxSources: 10, required: ["prompt", "size"], fields: {
       prompt,
-      size: choice("输出尺寸", ["1024x1024", "1152x864", "864x1152", "1424x800", "800x1424", "1248x832", "832x1248", "1568x672", "2048x2048", "2368x1776", "1776x2368", "2816x1584", "1584x2816", "2496x1664", "1664x2496", "3136x1344"]),
+      size: choice("输出尺寸", SEEDREAM_SIZES),
+      background: SEEDREAM_BACKGROUND,
       output_format: { ...choice("文件格式", ["jpg", "png"]), default: "png", audience: "studio" },
     },
   }),
-  row("bytedance/seedream-5.0-pro-t2i-spicy", "Seedream 5.0 Pro Spicy · T2I", "image", ["text_to_image"], {
+  row("bytedance/seedream-5.5-t2i-spicy", "Seedream 5.5 Spicy · T2I", "image", ["text_to_image"], {
     sources: "none", maxSources: 0, required: ["prompt", "size"], fields: {
       prompt: { ...prompt, description: "Describe the image to create." },
-      size: choice("输出尺寸", ["1024x1024", "1152x864", "864x1152", "1424x800", "800x1424", "1248x832", "832x1248", "1568x672", "2048x2048", "2368x1776", "1776x2368", "2816x1584", "1584x2816", "2496x1664", "1664x2496", "3136x1344"]),
+      size: choice("输出尺寸", SEEDREAM_SIZES),
+      background: SEEDREAM_BACKGROUND,
       output_format: { ...choice("文件格式", ["jpg", "png"]), default: "png", audience: "studio" },
     },
   }, { enabled: true, agentTool: false }),
+  row("bytedance/seedream-5.0-pro-i2i-spicy", "Seedream 5.0 Pro Spicy · I2I", "image", ["image_to_image"], {
+    sources: "images", maxSources: 10, required: ["prompt", "size"], fields: {
+      prompt,
+      size: choice("输出尺寸", SEEDREAM_SIZES),
+      output_format: { ...choice("文件格式", ["jpg", "png"]), default: "png", audience: "studio" },
+    },
+  }, { enabled: false, agentTool: false }),
+  row("bytedance/seedream-5.0-pro-t2i-spicy", "Seedream 5.0 Pro Spicy · T2I", "image", ["text_to_image"], {
+    sources: "none", maxSources: 0, required: ["prompt", "size"], fields: {
+      prompt: { ...prompt, description: "Describe the image to create." },
+      size: choice("输出尺寸", SEEDREAM_SIZES),
+      output_format: { ...choice("文件格式", ["jpg", "png"]), default: "png", audience: "studio" },
+    },
+  }, { enabled: false, agentTool: false }),
   row("alibaba/qwen-image-3-pro-edit-spicy", "Qwen Image 3 Pro Spicy · I2I", "image", ["image_to_image"], {
     sources: "images", maxSources: 3, required: ["prompt", "size", "aspect_ratio"], fields: {
       prompt, size: choice("分辨率", ["1k", "2k"]),
@@ -58,5 +77,10 @@ for (const family of ["wan", "seedance"] as const) {
     sirayModels.push(row(`${root}-${mode}-spicy`, `${title} · ${mode.toUpperCase()}`, "video", frames ? ["image_to_video"] : reference ? ["text_to_video", "image_to_video"] : ["text_to_video"], {
       fields, required: ["prompt", "duration", "size", "aspect_ratio"], sources: frames ? "frames" : reference ? "images" : "none", maxSources: frames ? 2 : reference ? (wan ? 10 : 30) : 0,
     }, { enabled: wan, agentTool: wan && mode !== "t2v" }));
+    if (wan) {
+      sirayModels.push(row(`${root}-${mode}-prime-spicy`, `${title} Prime · ${mode.toUpperCase()}`, "video", frames ? ["image_to_video"] : reference ? ["text_to_video", "image_to_video"] : ["text_to_video"], {
+        fields, required: ["prompt", "duration", "size", "aspect_ratio"], sources: frames ? "frames" : reference ? "images" : "none", maxSources: frames ? 2 : reference ? 10 : 0,
+      }, { enabled: false, agentTool: false }));
+    }
   }
 }

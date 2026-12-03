@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { isNoteKey, NOTE_LIMITS, type ConversationNote } from "@shared/types.ts";
 import type { Store } from "../store/store.ts";
 import { INTENT_DESCRIPTION, UPDATE_NOTES_DESCRIPTION } from "./descriptions.ts";

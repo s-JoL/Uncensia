@@ -5,7 +5,7 @@ import { uiText } from "../../i18n.tsx";
  */
 import { Boxes, KeyRound, Plug, Server, SlidersHorizontal, Terminal, Puzzle } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { Bootstrap } from "@shared/types.ts";
+import type { Bootstrap, UsageSummary } from "@shared/types.ts";
 import { cn, PageHeader, Section, SectionBody, Button, Field, Select, Input, useAction } from "../../ui.tsx";
 import { api } from "../../api.ts";
 import { CapabilitiesSection } from "./capabilities.tsx";
@@ -61,7 +61,13 @@ export function Settings({
 }) {
   const [tab, setTab] = useState<Tab>(tabFromPath);
   const [search, setSearch] = useState("");
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
   const act = useAction();
+
+  useEffect(() => {
+    if (tab !== "overview") return;
+    void api.usage(30).then(setUsage).catch(() => undefined);
+  }, [tab]);
 
   useEffect(() => {
     const onPop = () => setTab(tabFromPath());
@@ -150,6 +156,44 @@ export function Settings({
                 <a href="/library" className="rounded-md border px-3 py-2 text-sm hover:bg-accent">{uiText("管理文件与作品")}</a>
               </SectionBody></Section>
               <Section title={uiText("连接与能力")}><SectionBody><p className="text-sm text-muted-foreground">{bootstrap.providers.filter((provider) => provider.enabled).length} {uiText("个提供方 ·")}{bootstrap.models.filter((model) => model.enabled && model.configured).length} {uiText("个可用模型")}</p><Button variant="outline" onClick={() => open("providers")}>{uiText("管理连接")}</Button><Button variant="ghost" onClick={() => open("capabilities")}>{uiText("搜索、文件和工具权限")}</Button></SectionBody></Section>
+              {usage ? (
+                <Section title={uiText("近 30 天用量")} hint={uiText("记录自本次版本启用后完成的对话运行与媒体任务。")}>
+                  <SectionBody>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      <div className="rounded-lg border bg-card p-3">
+                        <div className="text-xs text-muted-foreground">{uiText("对话轮次")}</div>
+                        <div className="mt-1 text-lg font-semibold">{usage.totalRuns}</div>
+                      </div>
+                      <div className="rounded-lg border bg-card p-3">
+                        <div className="text-xs text-muted-foreground">{uiText("媒体任务")}</div>
+                        <div className="mt-1 text-lg font-semibold">{usage.totalJobs}</div>
+                      </div>
+                      <div className="rounded-lg border bg-card p-3">
+                        <div className="text-xs text-muted-foreground">{uiText("总 Token")}</div>
+                        <div className="mt-1 text-lg font-semibold">
+                          {((usage.totalInputTokens + usage.totalOutputTokens) / 1000).toFixed(1)}k
+                        </div>
+                      </div>
+                      <div className="rounded-lg border bg-card p-3">
+                        <div className="text-xs text-muted-foreground">{uiText("估算费用")}</div>
+                        <div className="mt-1 text-lg font-semibold">${usage.totalCost.toFixed(3)}</div>
+                      </div>
+                    </div>
+                    {usage.byModel.length ? (
+                      <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+                        {usage.byModel.slice(0, 6).map((item) => (
+                          <div key={item.modelId} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5">
+                            <span className="truncate font-mono">{item.modelId}</span>
+                            <span className="shrink-0">
+                              {item.runs} {uiText("次")} · {((item.inputTokens + item.outputTokens) / 1000).toFixed(1)}k · ${item.cost.toFixed(3)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </SectionBody>
+                </Section>
+              ) : null}
             </> : null}
             {tab === "providers" ? <ProvidersSection reload={reload} /> : null}
             {tab === "models" ? (

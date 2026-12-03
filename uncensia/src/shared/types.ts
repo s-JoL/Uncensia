@@ -164,6 +164,9 @@ export interface ModelSpec {
   systemPrompt?: string | null;
   temperature?: number | null;
   topP?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  minP?: number | null;
   pricing?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | null;
   compat?: Record<string, unknown> | null;
   sortOrder: number;
@@ -342,6 +345,7 @@ export interface WebCapability {
 export const SEARCH_PROVIDERS = [
   { id: "tavily", label: "Tavily", requiresKey: true },
   { id: "searxng", label: "SearXNG（自托管）", requiresKey: false },
+  { id: "direct", label: "内置网页直连（仅抓正文，无密钥）", requiresKey: false },
 ] as const;
 
 export interface CodingCapability {
@@ -578,6 +582,85 @@ export function normalizedNotes(value: unknown): ConversationNote[] {
   return notes.slice(0, NOTE_LIMITS.count);
 }
 
+export interface LorebookEntry {
+  id: string;
+  name?: string;
+  keys: string[];
+  content: string;
+  enabled: boolean;
+  constant?: boolean;
+}
+
+export const AUTHOR_NOTE_MAX_CHARS = 4_000;
+const LOREBOOK_LIMITS = { count: 120, keys: 24, keyLength: 120, nameLength: 120, contentLength: 4_000 } as const;
+
+export function lorebookInputError(value: unknown): string | undefined {
+  if (!Array.isArray(value)) return "lorebook must be a list";
+  if (value.length > LOREBOOK_LIMITS.count) return `At most ${LOREBOOK_LIMITS.count} lorebook entries per conversation`;
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return "each lorebook entry must be an object";
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.content !== "string" || entry.content.length > LOREBOOK_LIMITS.contentLength) {
+      return `lorebook content must be text up to ${LOREBOOK_LIMITS.contentLength} characters`;
+    }
+    if (!Array.isArray(entry.keys) || entry.keys.length > LOREBOOK_LIMITS.keys || entry.keys.some(k => typeof k !== "string" || k.length > LOREBOOK_LIMITS.keyLength)) {
+      return `lorebook keys must be up to ${LOREBOOK_LIMITS.keys} strings`;
+    }
+    if (entry.name !== undefined && (typeof entry.name !== "string" || entry.name.length > LOREBOOK_LIMITS.nameLength)) {
+      return `lorebook name must be text up to ${LOREBOOK_LIMITS.nameLength} characters`;
+    }
+  }
+}
+
+export function normalizedLorebook(value: unknown): LorebookEntry[] {
+  if (!Array.isArray(value)) return [];
+  const entries: LorebookEntry[] = [];
+  for (let i = 0; i < value.length && entries.length < LOREBOOK_LIMITS.count; i++) {
+    const raw = value[i];
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const content = typeof item.content === "string" ? item.content.trim().slice(0, LOREBOOK_LIMITS.contentLength) : "";
+    if (!content) continue;
+    const keys = Array.isArray(item.keys)
+      ? item.keys.filter((k): k is string => typeof k === "string").map(k => k.trim().slice(0, LOREBOOK_LIMITS.keyLength)).filter(Boolean).slice(0, LOREBOOK_LIMITS.keys)
+      : [];
+    entries.push({
+      id: typeof item.id === "string" && item.id.trim() ? item.id.trim().slice(0, 64) : `lb_${i + 1}`,
+      name: typeof item.name === "string" ? item.name.trim().slice(0, LOREBOOK_LIMITS.nameLength) : undefined,
+      keys,
+      content,
+      enabled: item.enabled !== false,
+      constant: Boolean(item.constant),
+    });
+  }
+  return entries;
+}
+
+export interface WritingPreset {
+  id: string;
+  name: string;
+  description?: string;
+  globalPrompt: string;
+  authorNote?: string;
+  temperature?: number | null;
+  topP?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  minP?: number | null;
+  builtin?: boolean;
+}
+
+export interface UsageSummary {
+  days: number;
+  totalRuns: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalCost: number;
+  totalJobs: number;
+  byModel: Array<{ modelId: string; runs: number; inputTokens: number; outputTokens: number; cost: number }>;
+  byDay: Array<{ day: string; runs: number; inputTokens: number; outputTokens: number; cost: number; jobs: number }>;
+}
+
 export interface ConversationSummary {
   projectId?: string | null;
   id: string;
@@ -586,6 +669,8 @@ export interface ConversationSummary {
   roleplay: RoleplayContext;
   visualContinuity: VisualContinuityContext;
   notes: ConversationNote[];
+  authorNote?: string;
+  lorebook?: LorebookEntry[];
   createdAt: number;
   updatedAt: number;
   messageCount: number;

@@ -19,34 +19,84 @@ const PROVIDERS: Array<ProviderInput & { id: string }> = [
   { id: "siray", name: "Siray", baseUrl: "https://api.siray.ai/v1", auth: { style: "bearer" } },
   { id: "comfy", name: "ComfyUI", baseUrl: "http://127.0.0.1:8188" },
 ];
-const CHAT_ID = "openrouter-glm-5.3-flash";
-// The three most-used OpenRouter models for both roleplay and tool calling;
-// all accept images, so the agent can judge what it generated.
-const CHAT_MODELS: Array<[id: string, name: string, model: string]> = [
-  [CHAT_ID, "GLM 5.3 Flash · OpenRouter", "z-ai/glm-5.3-flash"],
-  ["openrouter-deepseek-v4.1-flash", "DeepSeek V4.1 Flash · OpenRouter", "deepseek/deepseek-v4.1-flash"],
-  ["openrouter-mimo-v2.6-flash", "MiMo V2.6 Flash · OpenRouter", "xiaomi/mimo-v2.6-flash"],
+const CHAT_ID = "openrouter-kimi-k3-1-pro";
+// Curated OpenRouter chat models tuned for Chinese/English creative fiction,
+// adult RP, natural dialogue, and long-context tool-assisted workflows.
+const CHAT_MODELS: Array<{
+  id: string;
+  name: string;
+  model: string;
+  input: Array<"text" | "image">;
+  contextWindow: number;
+  maxTokens: number;
+  reasoning: boolean;
+  thinkingLevel: "off" | "minimal" | "low" | "medium";
+  thinkingLevelMap?: Partial<Record<"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max", string | null>>;
+  temperature?: number | null;
+  topP?: number | null;
+  frequencyPenalty?: number | null;
+  presencePenalty?: number | null;
+  minP?: number | null;
+  pricing?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+}> = [
+  {
+    id: CHAT_ID,
+    name: "Kimi K3.1 Pro · 中文叙事/长文",
+    model: "moonshotai/kimi-k3.1-pro",
+    input: ["text", "image"],
+    contextWindow: 1_048_576,
+    maxTokens: 65_536,
+    reasoning: true,
+    thinkingLevel: "off",
+    temperature: 0.85,
+    topP: 0.95,
+    frequencyPenalty: 0.15,
+    presencePenalty: 0.15,
+    minP: 0.05,
+    pricing: { input: 0.253, output: 8.8, cacheRead: 0.18 },
+  },
+  {
+    id: "openrouter-aion-3.5",
+    name: "Aion 3.5 · RP/成人剧情",
+    model: "aion-labs/aion-3.5",
+    input: ["text"],
+    contextWindow: 262_144,
+    maxTokens: 32_768,
+    reasoning: true,
+    thinkingLevel: "low",
+    thinkingLevelMap: { off: "low" },
+    temperature: 0.9,
+    topP: 0.95,
+    pricing: { input: 3.0, output: 6.0, cacheRead: 0.75 },
+  },
+  {
+    id: "openrouter-minimax-m4",
+    name: "MiniMax M4 · 中文口语/平价",
+    model: "minimax/minimax-m4",
+    input: ["text", "image"],
+    contextWindow: 1_000_000,
+    maxTokens: 65_536,
+    reasoning: true,
+    thinkingLevel: "minimal",
+    thinkingLevelMap: { off: "minimal" },
+    temperature: 0.9,
+    topP: 0.95,
+    pricing: { input: 0.8, output: 3.1, cacheRead: 0.05 },
+  },
 ];
 // The default image/edit/video picks are hosted, so a fresh install with only a
 // Siray key can generate at once; the local Lustify model is seeded beside them.
-const IMAGE_ID = "siray:seedream-5.0-pro-t2i-spicy";
-const EDIT_ID = "siray:seedream-5.0-pro-i2i-spicy";
+const IMAGE_ID = "siray:seedream-5.5-t2i-spicy";
+const EDIT_ID = "siray:seedream-5.5-i2i-spicy";
 const VIDEO_ID = "siray:wan-3.0-t2v-spicy";
 const COMFY_IMAGE_ID = "comfy:lustify-v10";
 const GENERATION_DEFAULTS = { enabled: true, pinned: false, reasoning: false, input: ["text"] as Array<"text" | "image">, contextWindow: 4096, maxTokens: 4096, thinkingLevel: "off" as const };
 const MODELS: ModelInput[] = [
-  ...CHAT_MODELS.map(([id, name, model]) => ({
-    id,
-    name,
+  ...CHAT_MODELS.map((entry) => ({
+    ...entry,
     providerId: "openrouter",
-    model,
     enabled: true,
     pinned: true,
-    reasoning: true,
-    input: ["text", "image"] as Array<"text" | "image">,
-    contextWindow: 200_000,
-    maxTokens: 65_536,
-    thinkingLevel: "medium" as const,
     apiMode: "openai-chat" as const,
   })),
   {

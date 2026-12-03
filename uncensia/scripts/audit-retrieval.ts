@@ -34,4 +34,18 @@ assert.equal((await vectors.search('test', new Float32Array([0,1]), 1, ['file_22
 console.log('PASS deleting a document invalidates the vector index');
 await assert.rejects(vectors.search('test', new Float32Array([1,0,0]), 1), /dimension changed/);
 console.log('PASS changed embedding dimensions fail explicitly');
+
+// Restarting against the same directory reuses the on-disk LanceDB table when
+// the persisted revision is unchanged, instead of rebuilding from SQLite.
+const indexDir = path.join(directory, 'search-index');
+const metaFile = fs.readdirSync(indexDir).find(name => name.endsWith('.meta.json'));
+assert.ok(metaFile, 'vector index persists revision metadata');
+const mtimeBefore = fs.statSync(path.join(indexDir, metaFile!)).mtimeMs;
+await vectors.close();
+const reopened = new VectorIndex(new Store(db));
+assert.equal((await reopened.search('test', new Float32Array([1,0]), 1)).length, 1);
+assert.equal(fs.statSync(path.join(indexDir, metaFile!)).mtimeMs, mtimeBefore, 'reopened index reused on-disk table');
+await reopened.close();
+console.log('PASS reopened vector index reuses on-disk table without rebuilding');
 db.close();
+fs.rmSync(directory, { recursive: true, force: true });

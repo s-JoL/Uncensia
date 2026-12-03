@@ -195,6 +195,7 @@ export class Jobs {
         existing && adapter.resume
           ? await adapter.resume(request, context, existing)
           : await adapter.run(request, context);
+      if (controller.signal.aborted || this.store.getJob(id)?.status === "cancelled") return;
       this.settleSucceeded(id, result.assets);
     } catch (error) {
       const cancelled =

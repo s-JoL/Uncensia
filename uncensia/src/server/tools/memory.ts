@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { isMemoryKey, type MemoryCapability } from "@shared/types.ts";
 import { countTokens } from "../prompts/context.ts";
 import type { Store } from "../store/store.ts";

@@ -30,6 +30,7 @@ import { learningHistory } from "../../tools/learning.ts";
 import { deleteMod, listMods, readMod, saveMod, setModEnabled } from "../../mods.ts";
 import { providerAuth } from "../../models/auth.ts";
 import { DEFAULT_GLOBAL_PROMPT, DEFAULT_TOOL_PROMPT } from "../../prompts/defaults.ts";
+import { listPresets, saveCustomPresets } from "../../prompts/presets.ts";
 import type { Services } from "../../services.ts";
 import type { Store } from "../../store/store.ts";
 import { readJson } from "../body.ts";
@@ -50,6 +51,32 @@ export function settingsRoutes(services: Services) {
   const app = new Hono();
   const { store, config, vault, registry, mcp } = services;
   app.get("/learning/history", context => context.json({ items: learningHistory() }));
+
+  app.get("/usage", (context) => {
+    const days = Number(context.req.query("days") ?? 30);
+    return context.json(store.usageSummary(Number.isFinite(days) ? days : 30));
+  });
+
+  app.get("/presets", (context) => context.json({ items: listPresets(store) }));
+
+  app.put("/presets", async (context) => {
+    const body = await readJson<{ items?: unknown }>(context);
+    try {
+      return context.json({ items: saveCustomPresets(store, body.items ?? []) });
+    } catch (error) {
+      return fail(context, 400, "invalid", error instanceof Error ? error.message : String(error));
+    }
+  });
+  app.get("/usage", context => {
+    const days = Number(context.req.query("days") ?? 30);
+    return context.json(store.usageSummary(Number.isFinite(days) ? days : 30));
+  });
+  app.get("/presets", context => context.json({ items: listPresets(store) }));
+  app.put("/presets", async context => {
+    const body = await readJson<{ items?: unknown }>(context);
+    try { return context.json({ items: saveCustomPresets(store, body.items) }); }
+    catch (error) { return fail(context, 400, "invalid", error instanceof Error ? error.message : String(error)); }
+  });
 
   // ------------------------------------------------------------------- mods
   // The owner edits mods here; the assistant through manage_mod. Both validate
@@ -576,6 +603,9 @@ function normalizeModel(input: ModelInput): ModelInput {
     systemPrompt: input.systemPrompt ?? null,
     temperature: generates ? null : (input.temperature ?? null),
     topP: generates ? null : (input.topP ?? null),
+    frequencyPenalty: generates ? null : (input.frequencyPenalty ?? null),
+    presencePenalty: generates ? null : (input.presencePenalty ?? null),
+    minP: generates ? null : (input.minP ?? null),
     pricing: input.pricing ?? null,
     compat: input.compat ?? null,
     sortOrder: input.sortOrder,

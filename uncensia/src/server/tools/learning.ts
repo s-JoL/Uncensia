@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { Config } from "../config.ts";
 import type { Store } from "../store/store.ts";
 import type { FileRecord, LearningChange } from "@shared/types.ts";

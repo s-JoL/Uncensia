@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { Hono } from "hono";
 import { compareDeliverables } from "../../deliverable-comparison.ts";
 import type { Context } from "hono";
@@ -165,8 +166,12 @@ export function fileRoutes(services: Services) {
   });
 
   app.delete("/files/:id", (context) => {
-    const file = store.deleteFile(context.req.param("id"));
+    const id = context.req.param("id");
+    const file = store.deleteFile(id);
     if (file && fs.existsSync(file.diskPath)) fs.rmSync(file.diskPath, { force: true });
+    for (const width of THUMBNAIL_WIDTHS) {
+      fs.rmSync(path.join(paths.thumbs, `${id}_${width}.webp`), { force: true });
+    }
     return context.body(null, 204);
   });
 
@@ -251,30 +256,36 @@ export function fileRoutes(services: Services) {
 
     const range = /^bytes=(\d*)-(\d*)$/.exec(context.req.header("range") ?? "");
     if (!range) {
-      return new Response(new Uint8Array(fs.readFileSync(diskPath)), {
+      return new Response(Readable.toWeb(fs.createReadStream(diskPath)) as ReadableStream, {
         headers: { ...common, "content-length": String(total) },
       });
     }
-    const start = range[1] ? Number(range[1]) : 0;
-    const end = range[2] ? Math.min(Number(range[2]), total - 1) : total - 1;
-    if (!Number.isFinite(start) || start > end || start >= total) {
+    let start: number;
+    let end: number;
+    if (!range[1] && !range[2]) {
+      return new Response(null, { status: 416, headers: { ...common, "content-range": `bytes */${total}` } });
+    } else if (!range[1]) {
+      const suffix = Number(range[2]);
+      if (!Number.isFinite(suffix) || suffix <= 0 || total === 0) {
+        return new Response(null, { status: 416, headers: { ...common, "content-range": `bytes */${total}` } });
+      }
+      start = Math.max(0, total - suffix);
+      end = total - 1;
+    } else {
+      start = Number(range[1]);
+      end = range[2] ? Math.min(Number(range[2]), total - 1) : total - 1;
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= total) {
       return new Response(null, { status: 416, headers: { ...common, "content-range": `bytes */${total}` } });
     }
-    const handle = fs.openSync(diskPath, "r");
-    try {
-      const chunk = Buffer.alloc(end - start + 1);
-      fs.readSync(handle, chunk, 0, chunk.byteLength, start);
-      return new Response(new Uint8Array(chunk), {
-        status: 206,
-        headers: {
-          ...common,
-          "content-length": String(chunk.byteLength),
-          "content-range": `bytes ${start}-${end}/${total}`,
-        },
-      });
-    } finally {
-      fs.closeSync(handle);
-    }
+    return new Response(Readable.toWeb(fs.createReadStream(diskPath, { start, end })) as ReadableStream, {
+      status: 206,
+      headers: {
+        ...common,
+        "content-length": String(end - start + 1),
+        "content-range": `bytes ${start}-${end}/${total}`,
+      },
+    });
   });
 
   /**
@@ -389,16 +400,30 @@ async function writeNote(services: Services, name: string, text: string, existin
 
 /** Fixed rungs keep the on-disk cache bounded and the URLs cacheable. */
 const THUMBNAIL_WIDTHS = [320, 640, 1280];
+const pendingThumbnails = new Map<string, Promise<string>>();
 
 async function thumbnail(source: string, imageId: string, width: number) {
   const target = path.join(paths.thumbs, `${imageId}_${width}.webp`);
   if (fs.existsSync(target)) return target;
-  const { default: sharp } = await import("sharp");
-  fs.mkdirSync(paths.thumbs, { recursive: true });
-  await sharp(source, { animated: false })
-    .rotate()
-    .resize({ width, withoutEnlargement: true })
-    .webp({ quality: 80 })
-    .toFile(target);
-  return target;
+  const inflight = pendingThumbnails.get(target);
+  if (inflight) return inflight;
+  const work = (async () => {
+    const { default: sharp } = await import("sharp");
+    fs.mkdirSync(paths.thumbs, { recursive: true });
+    const temp = `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+    try {
+      await sharp(source, { animated: false })
+        .rotate()
+        .resize({ width, withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .toFile(temp);
+      fs.renameSync(temp, target);
+      return target;
+    } catch (error) {
+      fs.rmSync(temp, { force: true });
+      throw error;
+    }
+  })().finally(() => pendingThumbnails.delete(target));
+  pendingThumbnails.set(target, work);
+  return work;
 }

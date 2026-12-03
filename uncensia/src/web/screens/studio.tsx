@@ -23,6 +23,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { GeneratedAsset, JobRecord, JsonSchema, StudioTool } from "@shared/types.ts";
 import { api, watchJob } from "../api.ts";
+import { handToChat } from "../chat-draft.ts";
 import { askToNotify, notifyFinished } from "../notify.ts";
 import { assetIdOf, ProvenanceCard } from "../provenance.tsx";
 import { onStudioDraft, takeStudioDraft, type StudioDraft } from "../studio-draft.ts";
@@ -132,6 +133,15 @@ export function Studio({ onOpenRail }: { onOpenRail: () => void }) {
   const [detail, setDetail] = useState<GeneratedAsset | null>(null);
   const [picking, setPicking] = useState<"" | "source" | "extra">("");
   const [editMode, setEditMode] = useState<"edit" | "compose">("edit");
+  const [batchCount, setBatchCount] = useState<1 | 2 | 3 | 4>(1);
+  const [promptHistory, setPromptHistory] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("uncensia.studio.prompts") ?? "[]");
+      return Array.isArray(saved) ? saved.filter((s): s is string => typeof s === "string").slice(0, 20) : [];
+    } catch {
+      return [];
+    }
+  });
   /** Files whose bytes are gone; hidden rather than shown as broken tiles. */
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
   const galleryRef = useRef<HTMLDivElement>(null);
@@ -388,13 +398,26 @@ export function Studio({ onOpenRail }: { onOpenRail: () => void }) {
       ];
       delete params[SOURCE_FIELD];
       delete params[EXTRA_SOURCES_FIELD];
-      const job = await api.submitJob({
-        modelId: tool.modelId,
-        op: tool.op,
-        params,
-        sources,
-      });
-      upsertJob(job);
+      const promptText = String(params.prompt ?? "").trim();
+      if (promptText) {
+        setPromptHistory((current) => {
+          const next = [promptText, ...current.filter((p) => p !== promptText)].slice(0, 20);
+          try { localStorage.setItem("uncensia.studio.prompts", JSON.stringify(next)); } catch { /* ignore */ }
+          return next;
+        });
+      }
+      const runs = tool.kind === "video" ? 1 : batchCount;
+      const submitted = await Promise.all(
+        Array.from({ length: runs }, () =>
+          api.submitJob({
+            modelId: tool.modelId,
+            op: tool.op,
+            params,
+            sources,
+          }),
+        ),
+      );
+      for (const job of submitted) upsertJob(job);
       // Opened once, so the work is visibly somewhere; closing it stays closed.
       setQueueOpen(true);
     } catch (error) {
@@ -654,9 +677,50 @@ export function Studio({ onOpenRail }: { onOpenRail: () => void }) {
             </details>
           ) : null}
 
+          {promptHistory.length ? (
+            <details className="rounded-lg border bg-muted/20">
+              <summary className="cursor-pointer px-3 py-1.5 text-xs text-muted-foreground select-none">
+                {uiText("历史提示词（{0}）", [promptHistory.length])}
+              </summary>
+              <div className="flex max-h-40 flex-col gap-1 overflow-y-auto border-t p-2">
+                {promptHistory.map((item, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className="truncate rounded px-2 py-1 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+                    title={item}
+                    onClick={() => setValues((current) => ({ ...current, prompt: item }))}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+            </details>
+          ) : null}
+
+          {tool?.kind !== "video" ? (
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{uiText("批量张数")}</span>
+              <div className="flex gap-1">
+                {([1, 2, 3, 4] as const).map((n) => (
+                  <Button
+                    key={n}
+                    size="sm"
+                    variant={batchCount === n ? "primary" : "outline"}
+                    className="h-7 min-w-8 px-2 text-xs"
+                    onClick={() => setBatchCount(n)}
+                  >
+                    {n}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
           <Button variant="primary" size="lg" data-testid="studio-submit" disabled={!canRun} onClick={() => void run()}>
             {busy ? <Spinner /> : <ImagePlus />}
             {tool?.kind === "edit" && editMode === "compose" ? uiText("开始合成") : KIND_ACTIONS[tool?.kind ?? "generate"]}
+            {tool?.kind !== "video" && batchCount > 1 ? ` ×${batchCount}` : ""}
           </Button>
           {missingFields.length > 0 && !busy ? (
             <p role="status" className="text-xs text-muted-foreground">{uiText("还需填写：{0}", [missingLabels.join(" · ")])}</p>
@@ -788,13 +852,34 @@ export function Studio({ onOpenRail }: { onOpenRail: () => void }) {
         />
       ) : null}
 
-      {zoom ? (
-        <Lightbox
-          src={zoom}
-          onClose={() => setZoom("")}
-          aside={assetIdOf(zoom) ? <ProvenanceCard assetId={assetIdOf(zoom)} /> : undefined}
-        />
-      ) : null}
+      {zoom ? (() => {
+        const imageItems = gallery.filter((item) => item.kind === "image");
+        const currentId = assetIdOf(zoom);
+        const idx = imageItems.findIndex((item) => item.assetId === currentId);
+        return (
+          <Lightbox
+            src={zoom}
+            onClose={() => setZoom("")}
+            onPrev={idx > 0 ? () => setZoom(`/v1/images/${imageItems[idx - 1]!.assetId}`) : undefined}
+            onNext={idx >= 0 && idx < imageItems.length - 1 ? () => setZoom(`/v1/images/${imageItems[idx + 1]!.assetId}`) : undefined}
+            aside={currentId ? <ProvenanceCard assetId={currentId} /> : undefined}
+            actions={currentId ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  void api.file(currentId).then((file) => {
+                    setZoom("");
+                    handToChat(file, "base");
+                  }).catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), true));
+                }}
+              >
+                {uiText("发送到对话")}
+              </Button>
+            ) : undefined}
+          />
+        );
+      })() : null}
     </>
   );
 }

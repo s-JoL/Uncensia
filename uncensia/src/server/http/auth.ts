@@ -418,8 +418,7 @@ export const currentSessionId = (context: Context) => {
   return rotatedTo(id) || id;
 };
 
-const sessionRow = (services: Services, id: string) =>
-  services.store.listSessions().find((row) => row.id === id);
+const sessionRow = (services: Services, id: string) => services.store.getSession(id);
 
 /**
  * The session behind a request, slid forward if it is still inside its idle
@@ -472,7 +471,11 @@ function rotateIfDue(services: Services, context: Context, session: SessionRecor
   const remaining = session.expiresAt - Date.now();
   services.store.createSession(hash(token), session.device, remaining);
   services.store.deleteSession(session.id);
-  rotated.set(session.id, { id: hash(token), until: Date.now() + ROTATION_GRACE_MS });
+  const now = Date.now();
+  for (const [oldId, entry] of rotated) {
+    if (entry.until < now) rotated.delete(oldId);
+  }
+  rotated.set(session.id, { id: hash(token), until: now + ROTATION_GRACE_MS });
   writeCookie(context, token, remaining);
   context.header(NEW_TOKEN_HEADER, token);
   context.header("x-luma-token", token); // Clients installed before the rename.

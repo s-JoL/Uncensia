@@ -16,7 +16,11 @@ const connected = services.mcp.status().filter((server) => server.connected).len
 
 const server = serve({ fetch: app.fetch, port: PORT, hostname: HOST }, ({ port }) => {
   console.log(`Uncensia ${VERSION} — http://${HOST}:${port}`);
-  console.log(`Access code: ${services.vault.get(SECRET.accessCode)}`);
+  if (services.firstBoot) {
+    console.log(`Access code: ${services.vault.get(SECRET.accessCode)}`);
+  } else {
+    console.log('Access code: configured (run "npm run access-code" to view)');
+  }
   console.log(`MCP: ${connected} connected, ${mcpTools.length} tools`);
   if (adopted) console.log(`Library: adopted ${adopted} generated images`);
   console.log(`Models: ${services.store.listModels().filter((model) => model.enabled).length} enabled`);

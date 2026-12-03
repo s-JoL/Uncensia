@@ -11,11 +11,11 @@ const services = createServices();
 try {
   assert.deepEqual(services.store.listMemories(), []);
   const models = services.store.listModels();
-  assert.deepEqual(models.filter(m => m.kind === 'chat').map(m => m.model), ['z-ai/glm-5.3-flash', 'deepseek/deepseek-v4.1-flash', 'xiaomi/mimo-v2.6-flash']);
+  assert.deepEqual(models.filter(m => m.kind === 'chat').map(m => m.model), ['moonshotai/kimi-k3.1-pro', 'aion-labs/aion-3.5', 'minimax/minimax-m4']);
   assert.equal(models.length, 9);
   assert.ok(models.every(m => m.enabled));
   assert.deepEqual(services.store.listProviders().map(p => p.id).sort(), ['comfy', 'opencode', 'openrouter', 'siray']);
-  assert.equal(services.config.defaultModelId(), 'openrouter-glm-5.3-flash');
+  assert.equal(services.config.defaultModelId(), 'openrouter-kimi-k3-1-pro');
   const caps = services.config.capabilities();
   assert.equal(caps.embedding.baseUrl, 'https://openrouter.ai/api/v1');
   assert.equal(caps.embedding.model, 'qwen/qwen3-embedding-8b');

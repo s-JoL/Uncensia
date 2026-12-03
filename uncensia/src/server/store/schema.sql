@@ -119,6 +119,9 @@ CREATE TABLE IF NOT EXISTS models (
   system_prompt      TEXT,
   temperature        REAL,
   top_p              REAL,
+  frequency_penalty  REAL,
+  presence_penalty   REAL,
+  min_p              REAL,
   pricing            TEXT,
   compat             TEXT,
   sort_order         INTEGER NOT NULL DEFAULT 0,
@@ -154,6 +157,8 @@ CREATE TABLE IF NOT EXISTS conversations (
   roleplay   TEXT NOT NULL DEFAULT '{"enabled":false,"character":"","persona":"","world":"","scene":"","style":""}',
   visual_continuity TEXT NOT NULL DEFAULT '{"enabled":false,"description":"","references":[],"lastImageId":null,"lastPrompt":""}',
   notes      TEXT NOT NULL DEFAULT '[]',
+  author_note TEXT NOT NULL DEFAULT '',
+  lorebook   TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -218,6 +223,9 @@ CREATE TABLE IF NOT EXISTS runs (
   model_id        TEXT NOT NULL,
   error           TEXT,
   task_id         TEXT,
+  input_tokens    INTEGER NOT NULL DEFAULT 0,
+  output_tokens   INTEGER NOT NULL DEFAULT 0,
+  cost            REAL NOT NULL DEFAULT 0,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL
 );

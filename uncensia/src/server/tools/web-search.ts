@@ -1,5 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { parse, type DefaultTreeAdapterMap } from "parse5";
+import { Type } from "typebox";
+import { downloadResource } from "../resource-download.ts";
 import { nextCitationId } from "./citation-id.ts";
 import {
   COUNTRY_DESCRIPTION,
@@ -221,8 +223,52 @@ const searxngAdapter: WebSearchAdapter = {
   },
 };
 
+const SKIP_TAGS = new Set(["script", "style", "noscript", "svg", "iframe", "template"]);
+
+function extractHtmlText(html: string): string {
+  const doc = parse(html);
+  const parts: string[] = [];
+  const walk = (node: DefaultTreeAdapterMap["node"]) => {
+    if ("tagName" in node && SKIP_TAGS.has(node.tagName.toLowerCase())) return;
+    if ("value" in node && typeof node.value === "string") {
+      const text = node.value.replace(/\s+/g, " ").trim();
+      if (text) parts.push(text);
+      return;
+    }
+    if ("childNodes" in node && Array.isArray(node.childNodes)) {
+      for (const child of node.childNodes) walk(child);
+    }
+  };
+  walk(doc);
+  return parts.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+const directAdapter: WebSearchAdapter = {
+  id: "direct",
+  requiresKey: false,
+  async search() {
+    throw new Error("The built-in direct web provider only supports fetch_url page reading; configure Tavily or SearXNG for web_search.");
+  },
+  async fetchPages(urls, ctx) {
+    const pages = new Map<string, string>();
+    const failed: Array<{ url: string; error: string }> = [];
+    for (const url of urls) {
+      try {
+        const downloaded = await downloadResource(url, ctx.signal);
+        const raw = downloaded.bytes.toString("utf8");
+        const text = downloaded.mime.includes("html") ? extractHtmlText(raw) : raw.trim();
+        if (text) pages.set(url, text);
+        else failed.push({ url, error: "empty page text" });
+      } catch (error) {
+        failed.push({ url, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return { pages, failed };
+  },
+};
+
 const ADAPTERS = new Map<string, WebSearchAdapter>(
-  [tavilyAdapter, searxngAdapter].map((adapter) => [adapter.id, adapter]),
+  [tavilyAdapter, searxngAdapter, directAdapter].map((adapter) => [adapter.id, adapter]),
 );
 
 /** The adapter a deployment gets when its configuration names none, or names one that is gone. */

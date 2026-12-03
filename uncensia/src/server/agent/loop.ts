@@ -89,7 +89,7 @@ export async function createPiLoop(start: LoopStart): Promise<AgentLoop> {
   for (const provider of start.providers) modelRuntime.registerNativeProvider(provider);
   const settings = SettingsManager.inMemory({
     ...resourceSettings(),
-    enableAnalytics: false, enableInstallTelemetry: false,
+    enableAnalytics: false,
     steeringMode: "one-at-a-time", followUpMode: "one-at-a-time",
     retry: { enabled: true, maxRetries: 2, baseDelayMs: 1000, provider: { maxRetries: 3 } },
     compaction: { enabled: true, reserveTokens: Math.min(Math.max(start.model.maxTokens, 16384), start.model.contextWindow / 2), keepRecentTokens: Math.min(20000, start.model.contextWindow / 4) },

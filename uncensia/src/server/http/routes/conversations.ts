@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { StoredEvent } from "@shared/types.ts";
-import { IMAGE_REFERENCE_ROLES, notesInputError, type ImageAttachmentReference } from "@shared/types.ts";
+import { AUTHOR_NOTE_MAX_CHARS, IMAGE_REFERENCE_ROLES, lorebookInputError, notesInputError, type ImageAttachmentReference, type LorebookEntry } from "@shared/types.ts";
 import type { ConversationNote, RoleplayContext, VisualContinuityContext } from "@shared/types.ts";
 import { rewindConversation, projectTranscript } from "../../agent/projection.ts";
 import { searchConversations } from "../../agent/search.ts";
@@ -92,6 +92,8 @@ export function conversationRoutes(services: Services) {
       roleplay: RoleplayContext;
       visualContinuity: VisualContinuityContext;
       notes: ConversationNote[];
+      authorNote: string;
+      lorebook: LorebookEntry[];
     }>(context);
     if (body.projectId !== undefined) {
       if (body.projectId !== store.getConversation(id)?.projectId && (runtime.isActive(id) || store.activeRun(id))) return fail(context,409,"run_active","Stop the active run before moving this conversation");
@@ -104,6 +106,13 @@ export function conversationRoutes(services: Services) {
     if (body.notes !== undefined) {
       const error = notesInputError(body.notes);
       if (error) return fail(context, 400, "invalid_notes", error);
+    }
+    if (body.authorNote !== undefined && (typeof body.authorNote !== "string" || body.authorNote.length > AUTHOR_NOTE_MAX_CHARS)) {
+      return fail(context, 400, "invalid_author_note", `authorNote must be text up to ${AUTHOR_NOTE_MAX_CHARS} characters`);
+    }
+    if (body.lorebook !== undefined) {
+      const error = lorebookInputError(body.lorebook);
+      if (error) return fail(context, 400, "invalid_lorebook", error);
     }
     if (body.visualContinuity !== undefined) {
       try {
@@ -123,6 +132,8 @@ export function conversationRoutes(services: Services) {
     if (body.projectId !== undefined && body.projectId !== store.getConversation(id)?.projectId) store.setConversationProject(id,body.projectId);
     if (body.roleplay !== undefined) store.setConversationRoleplay(id, body.roleplay);
     if (body.notes !== undefined) store.setConversationNotes(id, body.notes);
+    if (body.authorNote !== undefined) store.setConversationAuthorNote(id, body.authorNote);
+    if (body.lorebook !== undefined) store.setConversationLorebook(id, body.lorebook);
     if (body.visualContinuity !== undefined) {
       store.setConversationVisualContinuity(id, body.visualContinuity);
     }
@@ -317,6 +328,39 @@ export function conversationRoutes(services: Services) {
     }) });
   });
 
+  app.post("/conversations/:id/branch", async (context) => {
+    const id = context.req.param("id");
+    if (!store.getConversation(id)) return fail(context, 404, "not_found", "Conversation not found");
+    if (runtime.isActive(id)) return fail(context, 409, "run_active", "Stop the active run first");
+    const body = await readJson<{ entryId?: string }>(context);
+    const entryId = typeof body.entryId === "string" ? body.entryId.trim() : "";
+    if (!entryId) return fail(context, 400, "invalid_entry", "entryId is required");
+    const session = await services.sessions.session(id);
+    if (!session.getEntry(entryId)) return fail(context, 404, "not_found", "Unknown session entry");
+    const entries = session.getEntries();
+    const children = new Map<string, string[]>();
+    for (const entry of entries) {
+      if (entry.parentId && entry.type !== "custom") {
+        const list = children.get(entry.parentId) ?? [];
+        list.push(entry.id);
+        children.set(entry.parentId, list);
+      }
+    }
+    // Follow the latest descendant along this branch so swiping to a sibling
+    // restores that reply and any turns that followed it.
+    let target = entryId;
+    const seen = new Set<string>([target]);
+    while (true) {
+      const next = children.get(target)?.at(-1);
+      if (!next || seen.has(next)) break;
+      seen.add(next);
+      target = next;
+    }
+    await services.sessions.rewind(id, target);
+    await projectTranscript(store, services.sessions, id);
+    return context.json({ leafId: target, items: store.storedMessages(id) });
+  });
+
   app.post("/conversations/:id/fork", async (context) => {
     const id = context.req.param("id");
     const source = store.getConversation(id);
@@ -331,6 +375,8 @@ export function conversationRoutes(services: Services) {
       store.setConversationRoleplay(target.id, source.roleplay);
       store.setConversationVisualContinuity(target.id, source.visualContinuity);
       store.setConversationNotes(target.id, source.notes);
+      if (source.authorNote) store.setConversationAuthorNote(target.id, source.authorNote);
+      if (source.lorebook?.length) store.setConversationLorebook(target.id, source.lorebook);
       await projectTranscript(store, services.sessions, target.id);
       return context.json(store.getConversation(target.id), 201);
     } catch (error) { store.deleteConversation(target.id); await services.sessions.forget(target.id); throw error; }

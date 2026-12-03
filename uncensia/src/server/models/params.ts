@@ -29,6 +29,8 @@ export function applyModelParameters(payload: unknown, spec: ModelSpec) {
     const config = { ...((next.config as Record<string, unknown> | undefined) ?? {}) };
     if (Number.isFinite(spec.temperature)) config.temperature = spec.temperature;
     if (Number.isFinite(spec.topP)) config.topP = spec.topP;
+    if (Number.isFinite(spec.frequencyPenalty)) config.frequencyPenalty = spec.frequencyPenalty;
+    if (Number.isFinite(spec.presencePenalty)) config.presencePenalty = spec.presencePenalty;
     if (config.safetySettings === undefined) {
       config.safetySettings = Array.isArray(configured) ? configured : SAFETY_OFF;
     }
@@ -36,6 +38,9 @@ export function applyModelParameters(payload: unknown, spec: ModelSpec) {
   } else {
     if (Number.isFinite(spec.temperature)) next.temperature = spec.temperature;
     if (Number.isFinite(spec.topP)) next.top_p = spec.topP;
+    if (Number.isFinite(spec.frequencyPenalty)) next.frequency_penalty = spec.frequencyPenalty;
+    if (Number.isFinite(spec.presencePenalty)) next.presence_penalty = spec.presencePenalty;
+    if (Number.isFinite(spec.minP)) next.min_p = spec.minP;
   }
 
   return next;

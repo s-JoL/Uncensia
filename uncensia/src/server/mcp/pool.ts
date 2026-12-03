@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { McpStatus } from "@shared/types.ts";
 import { SECRET } from "../config.ts";
 import type { SecretVault } from "../crypto/secrets.ts";

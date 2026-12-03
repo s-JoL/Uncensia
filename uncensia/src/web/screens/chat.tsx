@@ -1,7 +1,10 @@
 import { uiText } from "../i18n.tsx";
 import brandMark from "../assets/uncensia-mark.svg";
 import {
+  BookOpen,
   Check,
+  ChevronLeft,
+  ChevronRight,
   ListTodo,
   Copy,
   CornerDownLeft,
@@ -33,6 +36,7 @@ import type {
   ConversationNote,
   FileRecord,
   LearningProposal,
+  LorebookEntry,
   Question,
   RoleplayContext,
   StoredMessage,
@@ -51,6 +55,7 @@ import type { ImageReferenceRole } from "@shared/types.ts";
 import type { Project } from "@shared/projects.ts";
 import { AssetPicker } from "../ui/asset-picker.tsx";
 import { CharacterCardImport } from "../ui/character-card-import.tsx";
+import { exportCharacterCardV3 } from "@shared/character-card.ts";
 import { ConversationTree } from "../ui/conversation-tree.tsx";
 import { api, followRun } from "../api.ts";
 import { takeChatAttachment } from "../chat-draft.ts";
@@ -136,6 +141,19 @@ export function Chat({
     references: [],
   });
   const [notes, setNotes] = useState<ConversationNote[]>([]);
+  const [authorNote, setAuthorNote] = useState("");
+  const [lorebook, setLorebook] = useState<LorebookEntry[]>([]);
+  const [readingMode, setReadingMode] = useState(() => {
+    try { return localStorage.getItem("uncensia.readingMode") === "on"; } catch { return false; }
+  });
+  const toggleReadingMode = () => {
+    setReadingMode((current) => {
+      const next = !current;
+      try { localStorage.setItem("uncensia.readingMode", next ? "on" : "off"); } catch { /* ignore */ }
+      return next;
+    });
+  };
+  const [siblings, setSiblings] = useState<{ ids: string[]; index: number } | null>(null);
   const [savingContext, setSavingContext] = useState(false);
   const [showTasks, setShowTasks] = useState(false);
   const [backgroundTasks, setBackgroundTasks] = useState<BackgroundTask[]>([]);
@@ -326,6 +344,9 @@ export function Chat({
       setProjectId(null);
       setVisualContinuity({ ...EMPTY_VISUAL_CONTINUITY_CONTEXT, references: [] });
       setNotes([]);
+      setAuthorNote("");
+      setLorebook([]);
+      setSiblings(null);
       return;
     }
     if (seedingRef.current) return;
@@ -343,6 +364,8 @@ export function Chat({
         setProjectId(summary.projectId ?? null);
         setVisualContinuity(summary.visualContinuity);
         setNotes(summary.notes);
+        setAuthorNote(summary.authorNote ?? "");
+        setLorebook(summary.lorebook ?? []);
         if (summary.activeRun) {
           void follow(
             conversationId,
@@ -392,6 +415,8 @@ export function Chat({
           setProjectId(summary.projectId ?? null);
           setVisualContinuity(summary.visualContinuity);
           setNotes(summary.notes);
+          setAuthorNote(summary.authorNote ?? "");
+          setLorebook(summary.lorebook ?? []);
           if (summary.activeRun) {
             void follow(
               conversationId,
@@ -411,7 +436,7 @@ export function Chat({
         }
       })();
     };
-    const timer = window.setInterval(resync, 5_000);
+    const timer = window.setInterval(resync, 30_000);
     document.addEventListener("visibilitychange", resync);
     window.addEventListener("online", resync);
     window.addEventListener("focus", resync);
@@ -698,11 +723,20 @@ export function Chat({
         toast(uiText("笔记名不能重复"), true);
         return;
       }
-      const saved = await api.setConversationContext(conversationId, { roleplay, visualContinuity, projectId, notes: kept });
+      const saved = await api.setConversationContext(conversationId, {
+        roleplay,
+        visualContinuity,
+        projectId,
+        notes: kept,
+        authorNote,
+        lorebook,
+      });
       setProjectId(saved.projectId ?? null);
       setRoleplay(saved.roleplay);
       setVisualContinuity(saved.visualContinuity);
       setNotes(saved.notes);
+      setAuthorNote(saved.authorNote ?? "");
+      setLorebook(saved.lorebook ?? []);
       setPicking(false);
       toast(uiText("对话设定已保存"));
       await onConversationChanged();
@@ -741,6 +775,67 @@ export function Chat({
     setPicking(true);
     if (!conversationId) return;
     void api.backgroundTasks(conversationId).then(({ items }) => setBackgroundTasks(items)).catch(() => undefined);
+  };
+
+  // Discover sibling branches for the latest assistant reply so the reader can
+  // swipe between regenerated versions (< 1 / N >) without opening the full tree.
+  useEffect(() => {
+    if (!conversationId || running || !messages.length) {
+      setSiblings(null);
+      return;
+    }
+    let cancelled = false;
+    void api.conversationTree(conversationId).then((tree) => {
+      if (cancelled || !tree.leafId) return;
+      const byId = new Map(tree.entries.map((entry) => [entry.id, entry]));
+      let cur = byId.get(tree.leafId);
+      while (cur && cur.role !== "assistant" && cur.parentId) cur = byId.get(cur.parentId);
+      if (!cur || cur.role !== "assistant" || !cur.parentId) { setSiblings(null); return; }
+      const group = tree.entries.filter((entry) => entry.parentId === cur!.parentId && entry.role === "assistant");
+      if (group.length <= 1) { setSiblings(null); return; }
+      const index = group.findIndex((entry) => entry.id === cur!.id);
+      if (index < 0) { setSiblings(null); return; }
+      setSiblings({ ids: group.map((entry) => entry.id), index });
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [conversationId, running, messages.length]);
+
+  const swipeBranch = async (delta: -1 | 1) => {
+    if (!conversationId || !siblings || running) return;
+    const nextIndex = siblings.index + delta;
+    const targetId = siblings.ids[nextIndex];
+    if (!targetId) return;
+    try {
+      const switched = await api.switchBranch(conversationId, targetId);
+      setMessages(switched.items);
+      messageSeqRef.current = switched.items.at(-1)?.seq ?? -1;
+      setSiblings({ ...siblings, index: nextIndex });
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), true);
+    }
+  };
+
+  const saveInlineNote = async (key: string, value: string) => {
+    if (!conversationId) return;
+    const next = notes.map((note) => (note.key === key ? { ...note, value } : note));
+    try {
+      const saved = await api.setConversationContext(conversationId, { notes: next });
+      setNotes(saved.notes);
+      toast(uiText("笔记已更新"));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), true);
+    }
+  };
+
+  const saveInlineAuthorNote = async (value: string) => {
+    if (!conversationId) return;
+    try {
+      const saved = await api.setConversationContext(conversationId, { authorNote: value });
+      setAuthorNote(saved.authorNote ?? "");
+      toast(uiText("作者注已更新"));
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), true);
+    }
   };
 
   useEffect(() => {
@@ -787,9 +882,15 @@ export function Chat({
         {conversationId ? <Menu trigger={<Button variant="ghost" size="icon" aria-label={uiText("对话操作")}><MoreHorizontal /></Button>}>
           <MenuItem disabled={running} onSelect={() => setShowTree(true)}>{uiText("查看版本与分支")}</MenuItem>
           <MenuItem disabled={!turns.length} onSelect={() => exportMarkdown(title, turns)}>{uiText("导出为 Markdown")}</MenuItem>
+          <MenuItem disabled={!turns.length} onSelect={() => void exportIllustratedHtml(title, turns).catch((error) => toast(error instanceof Error ? error.message : String(error), true))}>{uiText("导出图文 HTML")}</MenuItem>
           <MenuItem disabled={running} onSelect={async () => { try { setRunning(true); const run = await api.compactConversation(conversationId); await follow(conversationId, run.runId, run.seq, new Set()); } catch (error) { setRunning(false); toast(error instanceof Error ? error.message : String(error), true); } }}>{uiText("整理上下文")}</MenuItem>
         </Menu> : null}
-        {panels.length ? <Button variant="ghost" size="icon" aria-label={uiText("侧边面板")} aria-pressed={narrow ? panelSheet : showPanel} className={!narrow && showPanel ? "text-primary" : ""} onClick={() => (narrow ? setPanelSheet(true) : togglePanel(!showPanel))}><PanelRight /></Button> : null}
+        <Tooltip label={uiText("专注阅读模式")}>
+          <Button variant="ghost" size="icon" aria-label={uiText("专注阅读模式")} aria-pressed={readingMode} className={readingMode ? "text-primary" : ""} onClick={toggleReadingMode}>
+            <BookOpen />
+          </Button>
+        </Tooltip>
+        {(panels.length || authorNote.trim()) ? <Button variant="ghost" size="icon" aria-label={uiText("侧边面板")} aria-pressed={narrow ? panelSheet : showPanel} className={!narrow && showPanel ? "text-primary" : ""} onClick={() => (narrow ? setPanelSheet(true) : togglePanel(!showPanel))}><PanelRight /></Button> : null}
         <Button variant="ghost" size="sm" className="relative" aria-label={uiText("任务与成果")} onClick={() => setShowTasks(true)}><ListTodo /><span className="hidden sm:inline">{uiText("任务与成果")}</span>{backgroundTasks.some(task => ["pending", "running"].includes(task.status)) ? <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-primary sm:static" /> : null}</Button>
         {showTree && conversationId ? <ConversationTree id={conversationId} onClose={() => setShowTree(false)} onFork={onConversationCreated} /> : null}
 
@@ -827,7 +928,7 @@ export function Chat({
             {bootstrap.models.some(model => model.enabled && (model.kind ?? "chat") === "chat" && model.configured) ? null : <SetupCard />}
           </div>
         ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-5 py-6 sm:px-6" ref={watchContent}>
+          <div className={cn("mx-auto flex w-full max-w-3xl flex-col gap-10 px-5 py-6 sm:px-6", readingMode && "reading-mode max-w-2xl")} ref={watchContent}>
             {title && title !== "New conversation" ? <p className="text-center text-xs text-muted-foreground">{title}</p> : null}
             {visibleTurns.map((turn, index) => (
               <TurnView
@@ -847,6 +948,8 @@ export function Chat({
                     : undefined
                 }
                 onContinue={canAct && turn === visibleTurns.at(-1) && turn.role === "assistant" ? resume : undefined}
+                siblings={canAct && turn === visibleTurns.at(-1) && turn.role === "assistant" ? siblings : null}
+                onSwipe={swipeBranch}
                 onIllustrate={canIllustrate && turn.role === "assistant" && turnText(turn).trim().length > 40 ? () => illustrate(turn, turn === visibleTurns.at(-1)) : undefined}
                 actions={!running && turn.role === "assistant" && turnText(turn).trim() ? modActions : undefined}
                 onAction={prompt => { setDraft(prompt.replaceAll("{excerpt}", excerptOf(turn))); textareaRef.current?.focus(); }}
@@ -1030,10 +1133,25 @@ export function Chat({
         </div> : <p className="mx-auto mt-2 max-w-3xl text-center text-[11px] text-muted-foreground">{running ? uiText("你可以随时停止，或继续补充要求") : uiText("重要内容请核对。图片与文件可在资料库中继续使用。")}</p>}
       </div>
       </div>
-      {showPanel && panels.length ? <aside className="hidden w-80 shrink-0 overflow-y-auto border-l bg-sidebar/50 px-4 py-4 lg:block"><NotePanels panels={panels} onClose={() => togglePanel(false)} /></aside> : null}
+      {showPanel && (panels.length || authorNote.trim()) ? (
+        <aside className="hidden w-80 shrink-0 overflow-y-auto border-l bg-sidebar/50 px-4 py-4 lg:block">
+          <NotePanels
+            panels={panels}
+            authorNote={authorNote}
+            onSaveNote={conversationId ? saveInlineNote : undefined}
+            onSaveAuthorNote={conversationId ? saveInlineAuthorNote : undefined}
+            onClose={() => togglePanel(false)}
+          />
+        </aside>
+      ) : null}
       </div>
-      <Modal open={panelSheet && panels.length > 0} onOpenChange={setPanelSheet} title={uiText("侧边面板")}>
-        <NotePanels panels={panels} />
+      <Modal open={panelSheet && (panels.length > 0 || Boolean(authorNote.trim()))} onOpenChange={setPanelSheet} title={uiText("侧边面板")}>
+        <NotePanels
+          panels={panels}
+          authorNote={authorNote}
+          onSaveNote={conversationId ? saveInlineNote : undefined}
+          onSaveAuthorNote={conversationId ? saveInlineAuthorNote : undefined}
+        />
       </Modal>
 
       <Modal open={showTasks} onOpenChange={setShowTasks} title={uiText("任务与成果")} description={uiText("安排时间、持续推进，随时查看进度和结果。")}>
@@ -1066,13 +1184,16 @@ export function Chat({
           />
           {roleplay.enabled ? (
             <>
-              <CharacterCardImport onApply={card => setRoleplay(current => ({
-                ...current,
-                character: card.character,
-                scene: [card.scene, card.opening ? uiText("开场白（第一条回复从这里开始）：\n{0}", [card.opening]) : ""].filter(Boolean).join("\n\n"),
-                examples: card.examples,
-                world: card.lore || current.world,
-              }))} />
+              <CharacterCardImport onApply={card => {
+                setRoleplay(current => ({
+                  ...current,
+                  character: card.character,
+                  scene: [card.scene, card.opening ? uiText("开场白（第一条回复从这里开始）：\n{0}", [card.opening]) : ""].filter(Boolean).join("\n\n"),
+                  examples: card.examples,
+                  world: card.lorebookEntries?.length ? current.world : (card.lore || current.world),
+                }));
+                if (card.lorebookEntries?.length) setLorebook(card.lorebookEntries);
+              }} />
               <Field label={uiText("角色")} hint={uiText("身份、性格、说话方式与关系")}>
                 <Textarea
                   rows={4}
@@ -1207,6 +1328,90 @@ export function Chat({
           ) : null}
 
           <div className="border-t pt-4">
+            <Field label={uiText("作者注 / 导演指令（Author's Note）")} hint={uiText("每轮贴近最新消息动态注入，对视角、节奏、文风、禁用词与尺度约束力最强；不污染历史记录。")}>
+              <Textarea
+                rows={3}
+                value={authorNote}
+                maxLength={4000}
+                placeholder={uiText("例如：第三人称近距离视角、慢节奏铺垫、禁止套话与淡出、对话留白……")}
+                onChange={(event) => setAuthorNote(event.target.value)}
+              />
+            </Field>
+          </div>
+
+          <div className="border-t pt-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">{uiText("动态世界书（Lorebook）")}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{uiText("按关键词在最近几轮命中时自动注入上下文，省 Token 且长剧情不遗忘。")}</p>
+              </div>
+              <div className="flex gap-1.5">
+                {roleplay.character.trim() ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const card = exportCharacterCardV3({ name: title || "Character", roleplay, lorebook });
+                      const blob = new Blob([JSON.stringify(card, null, 2)], { type: "application/json;charset=utf-8" });
+                      const link = document.createElement("a");
+                      link.href = URL.createObjectURL(blob);
+                      link.download = `${(title || "character").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60) || "character"}.ccv3.json`;
+                      link.click();
+                      setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+                    }}
+                  >
+                    {uiText("导出角色卡")}
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setLorebook((current) => [...current, { id: `lb_${Date.now().toString(36)}`, name: "", keys: [], content: "", enabled: true, constant: false }])}
+                >
+                  {uiText("新增词条")}
+                </Button>
+              </div>
+            </div>
+            {lorebook.length ? (
+              <div className="mt-3 flex flex-col gap-3">
+                {lorebook.map((entry, idx) => (
+                  <div key={entry.id} className="flex flex-col gap-2 rounded-lg border p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        className="w-36 text-xs"
+                        placeholder={uiText("词条名")}
+                        value={entry.name ?? ""}
+                        onChange={(e) => setLorebook((cur) => cur.map((it, i) => i === idx ? { ...it, name: e.target.value } : it))}
+                      />
+                      <Input
+                        className="min-w-0 flex-1 text-xs"
+                        placeholder={uiText("触发关键词（逗号分隔）")}
+                        value={entry.keys.join(", ")}
+                        onChange={(e) => setLorebook((cur) => cur.map((it, i) => i === idx ? { ...it, keys: e.target.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean) } : it))}
+                      />
+                      <label className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(entry.constant)}
+                          onChange={(e) => setLorebook((cur) => cur.map((it, i) => i === idx ? { ...it, constant: e.target.checked } : it))}
+                        />
+                        {uiText("常驻")}
+                      </label>
+                      <Button size="sm" variant="ghost" onClick={() => setLorebook((cur) => cur.filter((_, i) => i !== idx))}>{uiText("移除")}</Button>
+                    </div>
+                    <Textarea
+                      rows={3}
+                      placeholder={uiText("命中关键词时注入的设定内容……")}
+                      value={entry.content}
+                      onChange={(e) => setLorebook((cur) => cur.map((it, i) => i === idx ? { ...it, content: e.target.value } : it))}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="border-t pt-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-medium">{uiText("对话笔记")}</p>
@@ -1254,18 +1459,27 @@ export function Chat({
         </div>
       </Modal>
 
-      {zoom ? (
-        <Lightbox
-          src={zoom}
-          onClose={() => setZoom("")}
-          aside={assetIdOf(zoom) ? <ProvenanceCard assetId={assetIdOf(zoom)} /> : undefined}
-          actions={assetIdOf(zoom) ? <>
-            <Button variant="ghost" className="rounded-full hover:bg-white/15" disabled={running} onClick={() => void useViewedImage("base")}><Pencil />{uiText("修改")}</Button>
-            <Button variant="ghost" className="rounded-full hover:bg-white/15" disabled={running} onClick={() => void useViewedImage("subject")}><ImageIcon />{uiText("作为参考")}</Button>
-            <a href={zoom} download className="rounded-full px-4 py-2 text-sm hover:bg-white/15">{uiText("保存")}</a>
-          </> : undefined}
-        />
-      ) : null}
+      {zoom ? (() => {
+        const chatImages = visibleTurns.flatMap((t) =>
+          t.parts.filter((p) => p.kind === "image").map((p) => `/v1/images/${(p as { imageId: string }).imageId}`),
+        );
+        const currentId = assetIdOf(zoom);
+        const idx = chatImages.findIndex((u) => assetIdOf(u) === currentId);
+        return (
+          <Lightbox
+            src={zoom}
+            onClose={() => setZoom("")}
+            onPrev={idx > 0 ? () => setZoom(chatImages[idx - 1]!) : undefined}
+            onNext={idx >= 0 && idx < chatImages.length - 1 ? () => setZoom(chatImages[idx + 1]!) : undefined}
+            aside={currentId ? <ProvenanceCard assetId={currentId} /> : undefined}
+            actions={currentId ? <>
+              <Button variant="ghost" className="rounded-full hover:bg-white/15" disabled={running} onClick={() => void useViewedImage("base")}><Pencil />{uiText("修改")}</Button>
+              <Button variant="ghost" className="rounded-full hover:bg-white/15" disabled={running} onClick={() => void useViewedImage("subject")}><ImageIcon />{uiText("作为参考")}</Button>
+              <a href={zoom} download className="rounded-full px-4 py-2 text-sm hover:bg-white/15">{uiText("保存")}</a>
+            </> : undefined}
+          />
+        );
+      })() : null}
     </>
   );
 }
@@ -1285,6 +1499,8 @@ const TurnView = memo(function TurnView({
   onIllustrate,
   actions,
   onAction,
+  siblings,
+  onSwipe,
 }: {
   turn: Turn;
   citations: Map<string, Citation>;
@@ -1302,6 +1518,8 @@ const TurnView = memo(function TurnView({
   /** Buttons contributed by mods; each puts its prompt in the composer. */
   actions?: Array<{ label: string; prompt: string }>;
   onAction?: (prompt: string) => void;
+  siblings?: { ids: string[]; index: number } | null;
+  onSwipe?: (delta: -1 | 1) => void;
 }) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [feedbackError, setFeedbackError] = useState("");
@@ -1361,7 +1579,7 @@ const TurnView = memo(function TurnView({
 
   const empty = turn.parts.length === 0;
   return (
-    <div className="group flex flex-col gap-3" data-seq={turn.seq} data-testid="turn">
+    <div className={cn("group flex flex-col gap-3", !streaming && "turn-settled")} data-seq={turn.seq} data-testid="turn">
       {turn.parts.map((part, index) => {
         if (part.kind === "text") {
           return (
@@ -1438,6 +1656,29 @@ const TurnView = memo(function TurnView({
 
       {onRegenerate || onContinue || onFeedback ? (
         <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
+          {siblings && onSwipe ? (
+            <span className="mr-1 inline-flex items-center gap-0.5 rounded-md border px-1 py-0.5 text-xs">
+              <button
+                type="button"
+                aria-label={uiText("上一版本")}
+                disabled={siblings.index <= 0}
+                className="rounded p-0.5 hover:bg-accent disabled:opacity-35"
+                onClick={() => onSwipe(-1)}
+              >
+                <ChevronLeft className="size-3.5" />
+              </button>
+              <span className="px-1 tabular-nums">{siblings.index + 1} / {siblings.ids.length}</span>
+              <button
+                type="button"
+                aria-label={uiText("下一版本")}
+                disabled={siblings.index >= siblings.ids.length - 1}
+                className="rounded p-0.5 hover:bg-accent disabled:opacity-35"
+                onClick={() => onSwipe(1)}
+              >
+                <ChevronRight className="size-3.5" />
+              </button>
+            </span>
+          ) : null}
           {onFeedback ? <Button variant="ghost" size="sm" onClick={() => setFeedback("")}>{feedbackSaved ? uiText("反馈已保存") : uiText("反馈")}</Button> : null}
           {onRegenerate ? (
             <Button variant="ghost" size="sm" onClick={onRegenerate}>
@@ -1484,10 +1725,80 @@ const NO_CITATIONS = new Map<string, Citation>();
 /** Names for the note keys the shipped skills keep; any other key shows as written. */
 const NOTE_NAMES: Record<string, string> = { outline: "大纲", continuity: "连续性", style: "写作风格", scene: "场景", relationship: "关系", today: "今天" };
 
-/** Conversation notes a mod asked to show, kept current by the assistant. */
-function NotePanels({ panels, onClose }: { panels: Array<{ title: string; entries: ConversationNote[] }>; onClose?: () => void }) {
+/** Conversation notes a mod asked to show, editable inline alongside Author's Note. */
+function NotePanels({
+  panels,
+  authorNote = "",
+  onSaveNote,
+  onSaveAuthorNote,
+  onClose,
+}: {
+  panels: Array<{ title: string; entries: ConversationNote[] }>;
+  authorNote?: string;
+  onSaveNote?: (key: string, value: string) => Promise<void>;
+  onSaveAuthorNote?: (value: string) => Promise<void>;
+  onClose?: () => void;
+}) {
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const commitNote = async (key: string) => {
+    if (!onSaveNote) return;
+    setSaving(true);
+    try {
+      await onSaveNote(key, draft);
+      setEditingKey(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const commitAuthor = async () => {
+    if (!onSaveAuthorNote) return;
+    setSaving(true);
+    try {
+      await onSaveAuthorNote(draft);
+      setEditingKey(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="flex flex-col gap-5">
+      {authorNote.trim() || editingKey === "__author__" ? (
+        <section className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{uiText("作者注")}</h2>
+            {onClose && !panels.length ? <Button variant="ghost" size="icon-sm" aria-label={uiText("收起")} onClick={onClose}><X /></Button> : null}
+          </div>
+          <div className="rounded-xl border bg-card px-3 py-2.5 text-sm">
+            {editingKey === "__author__" ? (
+              <div className="flex flex-col gap-2">
+                <Textarea rows={4} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <div className="flex gap-1.5">
+                  <Button size="sm" variant="primary" disabled={saving} onClick={() => void commitAuthor()}>{uiText("保存")}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEditingKey(null)}>{uiText("取消")}</Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-[13px] leading-relaxed whitespace-pre-wrap">{authorNote}</p>
+                {onSaveAuthorNote ? (
+                  <button
+                    type="button"
+                    className="self-end text-xs text-muted-foreground hover:text-foreground"
+                    onClick={() => { setEditingKey("__author__"); setDraft(authorNote); }}
+                  >
+                    {uiText("编辑")}
+                  </button>
+                ) : null}
+              </div>
+            )}
+          </div>
+        </section>
+      ) : null}
       {panels.map(panel => (
         <section key={panel.title} className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
@@ -1496,14 +1807,91 @@ function NotePanels({ panels, onClose }: { panels: Array<{ title: string; entrie
           </div>
           {panel.entries.map(note => (
             <div key={note.key} className="rounded-xl border bg-card px-3 py-2.5 text-sm">
-              <p className="mb-1 text-xs font-medium text-primary">{note.label || (NOTE_NAMES[note.key] ? uiText(NOTE_NAMES[note.key]!) : note.key)}</p>
-              <div className="prose-sm text-[13px] leading-relaxed"><Markdown text={note.value} citations={NO_CITATIONS} /></div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-primary">{note.label || (NOTE_NAMES[note.key] ? uiText(NOTE_NAMES[note.key]!) : note.key)}</p>
+                {onSaveNote && editingKey !== note.key ? (
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                    onClick={() => { setEditingKey(note.key); setDraft(note.value); }}
+                  >
+                    {uiText("编辑")}
+                  </button>
+                ) : null}
+              </div>
+              {editingKey === note.key ? (
+                <div className="flex flex-col gap-2">
+                  <Textarea rows={6} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                  <div className="flex gap-1.5">
+                    <Button size="sm" variant="primary" disabled={saving} onClick={() => void commitNote(note.key)}>{uiText("保存")}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditingKey(null)}>{uiText("取消")}</Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="prose-sm text-[13px] leading-relaxed"><Markdown text={note.value} citations={NO_CITATIONS} /></div>
+              )}
             </div>
           ))}
         </section>
       ))}
     </div>
   );
+}
+
+async function exportIllustratedHtml(title: string, turns: Turn[]) {
+  const heading = title && title !== "New conversation" ? title : uiText("未命名对话");
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const imageIds = new Set<string>();
+  for (const turn of turns) {
+    for (const part of turn.parts) if (part.kind === "image") imageIds.add(part.imageId);
+    for (const m of turnText(turn).matchAll(/image:\/\/(img_[0-9a-f]{32})/gi)) imageIds.add(m[1]!);
+  }
+  const dataUrls = new Map<string, string>();
+  await Promise.all([...imageIds].map(async (id) => {
+    try {
+      const res = await fetch(`/v1/images/${id}`, { credentials: "same-origin" });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.readAsDataURL(blob);
+      });
+      if (url) dataUrls.set(id, url);
+    } catch { /* ignore missing image */ }
+  }));
+  const blocks = turns.map((turn) => {
+    const raw = turnText(turn).trim();
+    const htmlText = esc(raw)
+      .replace(/!\[([^\]]*)\]\(image:\/\/(img_[0-9a-f]{32})\)/gi, (_m, alt, id) => {
+        const src = dataUrls.get(id);
+        return src ? `<figure><img src="${src}" alt="${alt}" /></figure>` : `<p><em>[Image ${id}]</em></p>`;
+      })
+      .split(/\n{2,}/)
+      .map((p) => (p.startsWith("<figure>") ? p : `<p>${p.replace(/\n/g, "<br/>")}</p>`))
+      .join("\n");
+    const extraPics = turn.parts
+      .filter((p) => p.kind === "image" && !raw.includes((p as { imageId: string }).imageId))
+      .map((p) => {
+        const id = (p as { imageId: string }).imageId;
+        const src = dataUrls.get(id);
+        return src ? `<figure><img src="${src}" alt="${id}" /></figure>` : "";
+      })
+      .filter(Boolean)
+      .join("\n");
+    const inner = [htmlText, extraPics].filter(Boolean).join("\n");
+    if (!inner) return "";
+    return turn.role === "user"
+      ? `<blockquote class="prompt">${inner}</blockquote>`
+      : `<article class="chapter">${inner}</article>`;
+  }).filter(Boolean).join("\n<hr/>\n");
+  const doc = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>${esc(heading)}</title><style>body{max-width:740px;margin:2rem auto;padding:0 1.25rem;font:17px/1.85 system-ui,-apple-system,sans-serif;background:#fbf8f6;color:#1f1a1e}h1{font-size:1.75rem;margin-bottom:2rem}blockquote.prompt{border-left:3px solid #e8495f;margin:1.5rem 0;padding:.5rem 1rem;background:#f4efec;border-radius:6px;color:#52464e}figure{margin:1.5rem 0;text-align:center}img{max-width:100%;height:auto;border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.12)}hr{border:0;border-top:1px solid #ebe2dd;margin:2rem 0}</style></head><body><h1>${esc(heading)}</h1>${blocks}</body></html>`;
+  const blob = new Blob([doc], { type: "text/html;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `${heading.replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80) || "story"}.html`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
 
 /**

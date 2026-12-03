@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { createBashTool, createReadTool, createWriteTool, createEditTool, createGrepTool, createFindTool, createLsTool, detectSupportedImageMimeTypeFromFile } from "@earendil-works/pi-coding-agent";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { CodingCapability } from "@shared/types.ts";
 import { paths } from "../env.ts";
 import { INTENT_DESCRIPTION } from "./descriptions.ts";
@@ -247,9 +247,9 @@ export function codingTools(config: CodingCapability): AgentTool[] {
     await fs.promises.writeFile(target, content);
   };
   if (config.read) {
-    tools.push(createReadTool(workspace, { operations: { readFile, access, detectImageMimeType: async (file) => detectSupportedImageMimeTypeFromFile(safePath(workspace, file)) } }));
+    tools.push(createReadTool(workspace, { operations: { readFile, access, detectImageMimeType: async (file) => detectSupportedImageMimeTypeFromFile(safePath(workspace, file)) } }) as unknown as AgentTool);
     for (const original of [createGrepTool(workspace), createFindTool(workspace), createLsTool(workspace)]) {
-      const sdk = original as AgentTool;
+      const sdk = original as unknown as AgentTool;
       tools.push({ ...sdk, execute: async (id, args, signal, update) => {
         safePath(workspace, String((args as { path?: string }).path ?? "."));
         return sdk.execute(id, args, signal, update);
@@ -258,8 +258,8 @@ export function codingTools(config: CodingCapability): AgentTool[] {
   }
   if (config.write) {
     const writers: AgentTool[] = [
-      createEditTool(workspace, { operations: { readFile, access, writeFile } }),
-      createWriteTool(workspace, { operations: { writeFile, mkdir: async (dir) => { await fs.promises.mkdir(safePath(workspace, dir), { recursive: true }); } } }),
+      createEditTool(workspace, { operations: { readFile, access, writeFile } }) as unknown as AgentTool,
+      createWriteTool(workspace, { operations: { writeFile, mkdir: async (dir) => { await fs.promises.mkdir(safePath(workspace, dir), { recursive: true }); } } }) as unknown as AgentTool,
     ];
     for (const writer of writers) tools.push({ ...writer, execute: async (id, args, signal, update) => withLock([safePath(workspace, String((args as { path: string }).path))], () => writer.execute(id, args, signal, update)) });
   }

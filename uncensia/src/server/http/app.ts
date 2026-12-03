@@ -137,19 +137,29 @@ export function createApp(services: Services) {
   app.onError((error, context) => failFromError(context, error));
 
   app.get("*", (context) => {
-    const pathname = decodeURIComponent(new URL(context.req.url).pathname);
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(new URL(context.req.url).pathname);
+    } catch {
+      return fail(context, 400, "invalid", "Malformed request path");
+    }
     if (pathname.startsWith("/v1/")) return fail(context, 404, "not_found", "Unknown endpoint");
     const candidate = path.resolve(paths.webDist, `.${pathname}`);
+    const relative = path.relative(paths.webDist, candidate);
+    const inside = relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
     const file =
-      candidate.startsWith(paths.webDist) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()
+      inside && fs.existsSync(candidate) && fs.statSync(candidate).isFile()
         ? candidate
         : path.join(paths.webDist, "index.html");
     if (!fs.existsSync(file)) return context.text("Web build not found. Run npm run build.", 503);
+    const relativeFile = path.relative(paths.webDist, file);
+    const hashed = relativeFile.startsWith(`assets${path.sep}`);
     return new Response(new Uint8Array(fs.readFileSync(file)), {
       headers: {
         "content-type": STATIC_MIME[path.extname(file)] ?? "application/octet-stream",
-        // Hashed build assets never change; the page and the manifest keep their names across releases.
-        "cache-control": /(?:index\.html|\.webmanifest)$/.test(file) ? "no-cache" : "public, max-age=31536000, immutable",
+        // Only Vite's content-hashed bundle files under /assets/ are immutable;
+        // HTML, manifests, and unhashed icons keep their names across releases.
+        "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
       },
     });
   });

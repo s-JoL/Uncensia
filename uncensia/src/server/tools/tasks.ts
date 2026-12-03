@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { TaskProgress, TaskSchedule } from "@shared/types.ts";
 import { taskSchedule, taskStartTime } from "@shared/tasks.ts";
 import type { Store } from "../store/store.ts";

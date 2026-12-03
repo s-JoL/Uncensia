@@ -4,18 +4,20 @@
 内置集成只登记以下 Spicy 型号；官方目录的 Seedance 名为 **2.5 Spicy**，没有在名称中补造 Pro。
 
 首次安装的模型选择见 [运行维护](12-operations.md)。
-Siray 默认启用 Seedream 文生图、Seedream 编辑与 Wan 的三个入口，并作为托管默认绑定：文生图绑 Seedream 5.0 Pro Spicy T2I、改图绑 Seedream 5.0 Pro Spicy I2I、视频绑 Wan 3.0 T2V。Qwen 编辑与 Seedance 全系默认不启用，可从模型目录添加。
+Siray 默认启用 Seedream 5.5 文生图、Seedream 5.5 编辑与 Wan 3.0 的三个入口，并作为托管默认绑定：文生图绑 Seedream 5.5 Spicy T2I、改图绑 Seedream 5.5 Spicy I2I、视频绑 Wan 3.0 T2V。Seedream 5.0 Pro、Qwen 编辑、Wan 3.0 Prime 与 Seedance 全系默认不启用，可从模型目录添加。
 Wan 首尾帧、多参考另外开放具名 agent 工具；默认文生图、默认编辑与默认视频直接使用各自的通用工具（`generate_image`／`edit_image`／`generate_video`），不重复挂名。
 已有安装仍保留自己的启用状态、参数、默认绑定及自定义提示词，不在启动时覆盖。密钥由各安装单独配置。
 
 | 型号（含供应商前缀） | 操作 | 来源与输出参数 |
 |---|---|---|
-| `bytedance/seedream-5.0-pro-t2i-spicy` | 文生图 | 无原图；16 种尺寸；jpg/png |
-| `bytedance/seedream-5.0-pro-i2i-spicy` | 编辑图片 | 1–10 张图；16 种明确像素尺寸；jpg/png |
+| `bytedance/seedream-5.5-t2i-spicy` | 文生图 | 无原图；16 种尺寸（1K/2K）；background（auto/transparent/opaque）；jpg/png |
+| `bytedance/seedream-5.5-i2i-spicy` | 编辑图片 | 1–10 张图；16 种明确像素尺寸（1K/2K）；background；jpg/png |
+| `bytedance/seedream-5.0-pro-t2i-spicy` | 文生图（可选） | 无原图；16 种尺寸；jpg/png |
+| `bytedance/seedream-5.0-pro-i2i-spicy` | 编辑图片（可选） | 1–10 张图；16 种明确像素尺寸；jpg/png |
 | `alibaba/qwen-image-3-pro-edit-spicy` | 编辑图片 | 1–3 张图；1k/2k；15 种画幅；seed、提示词扩写 |
-| `alibaba/wan-3.0-t2v-spicy` | 文生视频 | 2–30 秒整数；480p/720p/1080p；6 种画幅 |
-| `alibaba/wan-3.0-i2v-spicy` | 首尾帧视频 | 必需首帧、可选尾帧；同上 |
-| `alibaba/wan-3.0-ref2v-spicy` | 多参考视频 | 最多 10 图、5 视频 URL、5 音频 URL；同上 |
+| `alibaba/wan-3.0-t2v-spicy`（含 `-prime-spicy`） | 文生视频 | 2–30 秒整数；480p/720p/1080p；6 种画幅 |
+| `alibaba/wan-3.0-i2v-spicy`（含 `-prime-spicy`） | 首尾帧视频 | 必需首帧、可选尾帧；同上 |
+| `alibaba/wan-3.0-ref2v-spicy`（含 `-prime-spicy`） | 多参考视频 | 最多 10 图、5 视频 URL、5 音频 URL；同上 |
 | `bytedance/seedance-2.5-t2v-spicy` | 文生视频 | 4–30 秒整数；480p/720p/1080p；7 种画幅 |
 | `bytedance/seedance-2.5-i2v-spicy` | 首尾帧视频 | 必需首帧、可选尾帧；同上 |
 | `bytedance/seedance-2.5-ref2v-spicy` | 多参考视频 | 最多 30 图、10 视频 URL、10 音频 URL；另支持 -1 自动时长 |

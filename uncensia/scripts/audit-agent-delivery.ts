@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { startOpenAiStub } from "./stub-openai.ts";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "uncensia-delivery-"));

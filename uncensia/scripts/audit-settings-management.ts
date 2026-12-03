@@ -57,7 +57,7 @@ try {
   async function run() {
     const loop = await createPiLoop({ manager: await services.sessions.session(`fixture-${stub.requests.length}`), workspace: dir,
       providers: services.registry.runtime.getProviders(), model: services.registry.resolve("fixture").model,
-      systemPrompt: "General assistant", thinkingLevel: "off", tools: [createReadTool(dir)], persist: message => message,
+      systemPrompt: "General assistant", thinkingLevel: "off", tools: [createReadTool(dir) as never], persist: message => message,
       onExtensionEvent: () => undefined, transformContext: async messages => messages, onPayload: payload => payload, beforeToolCall: async () => undefined });
     try { await loop.initialize?.(); await loop.prompt("Hello", []); } finally { await loop.dispose?.(); }
     return JSON.stringify(stub.requests.at(-1));

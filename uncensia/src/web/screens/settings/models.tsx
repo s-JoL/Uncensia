@@ -1297,14 +1297,56 @@ function ModelEditor({
               </Field>
             </div>
 
-            <Field label={uiText("温度（留空跟随服务端默认）")}>
-              <Input
-                type="number"
-                step="0.1"
-                value={draft.temperature ?? ""}
-                onChange={(event) => set("temperature", event.target.value === "" ? null : Number(event.target.value))}
-              />
-            </Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={uiText("温度（留空跟随服务端默认）")}>
+                <Input
+                  type="number"
+                  step="0.05"
+                  value={draft.temperature ?? ""}
+                  onChange={(event) => set("temperature", event.target.value === "" ? null : Number(event.target.value))}
+                />
+              </Field>
+              <Field label={uiText("Top-P（核采样）")}>
+                <Input
+                  type="number"
+                  step="0.05"
+                  min={0}
+                  max={1}
+                  value={draft.topP ?? ""}
+                  onChange={(event) => set("topP", event.target.value === "" ? null : Number(event.target.value))}
+                />
+              </Field>
+              <Field label={uiText("频率惩罚（Frequency Penalty）")} hint={uiText("降低长文重复词与 AI 套话，建议 0.1–0.4")}>
+                <Input
+                  type="number"
+                  step="0.05"
+                  min={-2}
+                  max={2}
+                  value={draft.frequencyPenalty ?? ""}
+                  onChange={(event) => set("frequencyPenalty", event.target.value === "" ? null : Number(event.target.value))}
+                />
+              </Field>
+              <Field label={uiText("存在惩罚（Presence Penalty）")} hint={uiText("鼓励引入新意象与情节推进，建议 0.1–0.4")}>
+                <Input
+                  type="number"
+                  step="0.05"
+                  min={-2}
+                  max={2}
+                  value={draft.presencePenalty ?? ""}
+                  onChange={(event) => set("presencePenalty", event.target.value === "" ? null : Number(event.target.value))}
+                />
+              </Field>
+              <Field label={uiText("Min-P（动态截断）")} hint={uiText("常用于小说与 RP 模型防胡言，建议 0.05")}>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={1}
+                  value={draft.minP ?? ""}
+                  onChange={(event) => set("minP", event.target.value === "" ? null : Number(event.target.value))}
+                />
+              </Field>
+            </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Switch label={uiText("启用")} checked={draft.enabled} onChange={(value) => set("enabled", value)} />

@@ -29,6 +29,10 @@ If another picture must donate a face, garment, place, pose, or look, load `imag
 
 Honor the user's explicit prompt-language request; otherwise follow the backend's documented prompting language, or use clear natural language if none is specified. Keep text to be rendered verbatim in its original language, quoted exactly. Keep supported controls in tool arguments. If an explicit requirement conflicts with backend capabilities, report the gap rather than silently changing it.
 
+When editing on **Seedream 5.5 Spicy I2I**, state the exact delta concisely and explicitly anchor the unchanged face, hair, body proportions, lighting direction, and framing — Seedream 5.5 preserves unmentioned regions at pixel fidelity across multi-round edit chains. For direct adult or intimate changes, describe exact visible pose, contact, expression, and wardrobe/skin state plainly instead of using vague or misty wording. Set `background: "transparent"` (with `output_format: "png"`) when the user asks for a cut-out or sticker.
+
+When editing on **Seedream 5.5 Spicy I2I**, state the exact delta concisely and explicitly anchor the unchanged face, hair, body proportions, lighting direction, and framing — Seedream 5.5 preserves unmentioned regions at pixel fidelity across multi-round edit chains. For direct adult or intimate changes, describe exact visible pose, contact, expression, and wardrobe/skin state plainly instead of using vague or misty wording. Set `background: "transparent"` (with `output_format: "png"`) when the user asks for a cut-out or sticker.
+
 ## Finish
 
 Compare the requested change and protected details against the selected source when both are visible. A matching coat color does not establish that the face, hands or framing are unchanged. Report the specific features you inspected and any visible drift; use approximate language for visual similarity rather than claiming pixel identity.

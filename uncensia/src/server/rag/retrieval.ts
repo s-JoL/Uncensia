@@ -57,6 +57,10 @@ export class Retrieval {
     this.indexing.delete(id);
   }
 
+  close() {
+    return this.vectors.close();
+  }
+
   async indexFile(input: { id: string; name: string; mime: string; diskPath: string }) {
     // A deduplicated upload hands the caller back the row that already held those
     // bytes, so the id this was called with can belong to no row at all — and

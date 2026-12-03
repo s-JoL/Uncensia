@@ -121,20 +121,20 @@ try {
   await request("POST", "/models", model("audit-chat"), 201);
   conversation = await request("POST", "/conversations", { modelId: "audit-chat", title: "Library audit" }, 201);
 
-  const seedreamId = "siray:seedream-5.0-pro-i2i-spicy";
+  const seedreamId = "siray:seedream-5.5-i2i-spicy";
   const seededModels = await request("GET", "/models");
   const freshSeedream = seededModels.items.find((item: any) => item.id === seedreamId);
   await check("fresh defaults match the configured chat, media and prompt baseline", async () => {
     assert.equal(seededModels.defaultEditModelId, seedreamId);
-    assert.equal(seededModels.defaultModelId, "openrouter-glm-5.3-flash");
-    assert.equal(seededModels.defaultImageModelId, "siray:seedream-5.0-pro-t2i-spicy");
+    assert.equal(seededModels.defaultModelId, "openrouter-kimi-k3-1-pro");
+    assert.equal(seededModels.defaultImageModelId, "siray:seedream-5.5-t2i-spicy");
     assert.equal(freshSeedream.params.siray.maxSources, 10);
     assert.deepEqual(freshSeedream.ops, ["image_to_image"]);
     assert(!services.store.getProvider("venice"));
     assert(!services.store.getProvider("cometapi"));
-    assert.deepEqual(services.store.listModels().filter(m => m.providerId === "openrouter").map(m => m.model), ["z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash", "xiaomi/mimo-v2.6-flash"]);
+    assert.deepEqual(services.store.listModels().filter(m => m.providerId === "openrouter").map(m => m.model), ["moonshotai/kimi-k3.1-pro", "aion-labs/aion-3.5", "minimax/minimax-m4"]);
     assert.deepEqual(services.store.listModels().filter(m => m.providerId === "opencode").map(m => m.model), []);
-    assert.deepEqual(services.store.listModels().filter(m => m.providerId === "siray" && m.enabled).map(m => m.model), ["bytedance/seedream-5.0-pro-i2i-spicy", "bytedance/seedream-5.0-pro-t2i-spicy", "alibaba/wan-3.0-t2v-spicy", "alibaba/wan-3.0-i2v-spicy", "alibaba/wan-3.0-ref2v-spicy"]);
+    assert.deepEqual(services.store.listModels().filter(m => m.providerId === "siray" && m.enabled).map(m => m.model), ["bytedance/seedream-5.5-i2i-spicy", "bytedance/seedream-5.5-t2i-spicy", "alibaba/wan-3.0-t2v-spicy", "alibaba/wan-3.0-i2v-spicy", "alibaba/wan-3.0-ref2v-spicy"]);
     assert.deepEqual(services.store.listModels().filter(m => m.providerId === "siray" && m.agentTool).map(m => m.model), ["alibaba/wan-3.0-i2v-spicy", "alibaba/wan-3.0-ref2v-spicy"]);
     assert.equal(services.config.prompts().globalPrompt, DEFAULT_GLOBAL_PROMPT);
     assert(services.config.prompts().globalPrompt.includes(ORIGINAL_WRITING_PROMPT));

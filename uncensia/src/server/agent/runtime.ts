@@ -20,6 +20,7 @@ import {
   buildModelContext,
   composeStaticPrompt,
   countTokens,
+  matchLorebookEntries,
   renderPromptIdentity,
   resolveModelSystemPrompt,
   type AttachedDocument,
@@ -36,6 +37,7 @@ import { generationTools, uploadedImageContext } from "../tools/generation.ts";
 import { generationStatusTool } from "../tools/generation-status.ts";
 import { memoryTools } from "../tools/memory.ts";
 import { notesTools } from "../tools/notes.ts";
+import { subagentTool } from "../tools/subagent.ts";
 import { taskTools } from "../tools/tasks.ts";
 import { learningTools } from "../tools/learning.ts";
 import {
@@ -210,7 +212,14 @@ export class Runtime {
    * the background. The run has already ended; a missing proposal is harmless
    * and never surfaces as a run failure.
    */
-  private proposeLearning(runId: string, conversationId: string, input: StartInput, modelId: string, counts: { toolCalls: number; toolErrors: number }) {
+  private proposeLearning(
+    runId: string,
+    conversationId: string,
+    input: StartInput,
+    preferredModelId: string,
+    runModelId: string,
+    counts: { toolCalls: number; toolErrors: number },
+  ) {
     if (input.taskId || input.compact || this.config.capabilities().learning?.proposals === false) return;
     const messages = this.store.storedMessages(conversationId);
     const reason = reflectionReason({
@@ -221,7 +230,12 @@ export class Runtime {
       userTurns: messages.filter(message => message.role === "user").length,
     });
     if (!reason) return;
-    const model = this.store.getModel(modelId)?.enabled ? modelId : this.store.getConversation(conversationId)?.modelId ?? modelId;
+    const usable = (id: string | undefined) => Boolean(id && this.store.getModel(id)?.enabled);
+    const model =
+      [preferredModelId, runModelId, this.store.getConversation(conversationId)?.modelId, this.config.defaultModelId()].find(
+        (candidate) => usable(candidate),
+      );
+    if (!model) return;
     void this.reflection
       .reflect({ conversationId, runId, modelId: model, reason, messages: messages.slice(-16).map(message => message.content as AgentMessage), signal: AbortSignal.timeout(60_000) })
       .then(proposal => console.log(`[learning] ${conversationId} (${reason}): ${proposal ? `proposed ${proposal.kind} — ${proposal.summary}` : "nothing to keep"}`))
@@ -413,6 +427,7 @@ export class Runtime {
     tools.push(...memoryTools(this.store, capabilities.memory, conversationId, () => this.config.capabilities().memory));
     tools.push(...notesTools(this.store, conversationId, notes => this.emit(runId, conversationId, "conversation.notes", { notes })));
     tools.push(...taskTools(this.store, conversationId, spec.id, runId, input.taskId, target => { this.stop(conversationId, target); }));
+    tools.push(subagentTool(this.registry, this.store, spec.id));
 
     let modelCallIndex = 0;
     let requestIndex = 0;
@@ -534,6 +549,22 @@ export class Runtime {
         transformContext: async (messages) => {
           const current = this.config.capabilities();
           currentProject = conversationProject(this.store,conversationId);
+          const liveConv = this.store.getConversation(conversationId);
+          const recentTexts = messages
+            .filter((msg) => {
+              const role = (msg as { role?: string }).role;
+              return role === "user" || role === "assistant";
+            })
+            .slice(-6)
+            .map((msg) => {
+              const content = (msg as { content?: unknown }).content;
+              if (typeof content === "string") return content;
+              if (!Array.isArray(content)) return "";
+              return content
+                .map((part) => ((part as { type?: string; text?: string }).type === "text" ? (part as { text?: string }).text ?? "" : ""))
+                .join("\n");
+            });
+          const triggeredLorebook = matchLorebookEntries(liveConv?.lorebook ?? [], recentTexts);
           const runtimeContext = buildModelContext({ ...contextInput,
             project: currentProject,
             feedback: listFeedback(this.store, conversationId, 10),
@@ -542,6 +573,8 @@ export class Runtime {
             memoryTokenLimit: current.memory.tokenLimit,
             filesEnabled: current.files.enabled && current.files.searchEnabled,
             searchableFiles: [...searchableFiles.filter(file => file.currentRequest), ...this.store.searchableFiles(currentProject?.id ?? null).filter(file => !attachedIds.has(file.id)).map(file => ({ ...file, currentRequest: false }))],
+            triggeredLorebook,
+            authorNote: liveConv?.authorNote,
           }).runtimeContext;
           return withRuntimeContext(await hydrateCurrentImages(
             boundToolResults(messages.flatMap(message => {
@@ -592,6 +625,14 @@ export class Runtime {
           const message = event.message as { role?: string; toolCallId?: string; content?: unknown };
           if (message.role === "assistant") {
             toolBatchSize = Array.isArray(message.content) ? message.content.filter(part => part.type === "toolCall").length : 0;
+            const usage = (event.message as { usage?: { input?: number; output?: number; cost?: { total?: number } } }).usage;
+            if (usage && (usage.input || usage.output || usage.cost?.total)) {
+              this.store.recordRunUsage(runId, {
+                inputTokens: Number(usage.input ?? 0),
+                outputTokens: Number(usage.output ?? 0),
+                cost: Number(usage.cost?.total ?? 0),
+              });
+            }
           }
           // Pi's awaited internal listener persisted the message before this
           // listener runs. The extension already replaced pixels with refs.
@@ -675,7 +716,7 @@ export class Runtime {
       if (entry.aborted) throw new Error("Run stopped by the user");
       this.store.setRunStatus(runId, "completed");
       this.emit(runId, conversationId, "run.completed", {});
-      this.proposeLearning(runId, conversationId, input, prompts.titleModelId || spec.id, { toolCalls: toolCallIndex, toolErrors });
+      this.proposeLearning(runId, conversationId, input, prompts.titleModelId, spec.id, { toolCalls: toolCallIndex, toolErrors });
     } catch (error) {
       await titlePromise.catch(() => undefined);
       try { await agent?.dispose?.(); } catch (cleanupError) {
@@ -827,7 +868,7 @@ async function discoveredSkillReader(skills: UncensiaSkill[], workspace: string)
     readFile: async file => fs.readFile(await resolve(file)),
   } });
   reader.description = "Read a discovered skill's SKILL.md or its supporting files. Only discovered skill directories are accessible; use exact paths from the skill catalogue or a loaded skill. Workspace file reading is disabled. Library attachments are not filesystem paths: use their supplied text, or file_search with the exact file_id when that tool is available. Supports offset and limit for paginated text reading.";
-  return reader;
+  return reader as unknown as AgentTool;
 }
 
 /** Pixels are transient provider input. Their exact asset references are the

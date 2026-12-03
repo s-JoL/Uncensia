@@ -42,12 +42,15 @@ import type {
   Provider,
   ProviderInput,
   ConversationNote,
+  LorebookEntry,
   RoleplayContext,
   RunSummary,
   SecuritySettings,
   StoredMessage,
   StudioTool,
+  UsageSummary,
   VisualContinuityContext,
+  WritingPreset,
 } from "@shared/types.ts";
 
 const TOKEN_KEY = "uncensia.token";
@@ -215,11 +218,23 @@ export const api = {
     request<ConversationSummary>("PATCH", `/conversations/${id}`, { modelId }),
   setConversationContext: (
     id: string,
-    input: { roleplay: RoleplayContext; visualContinuity: VisualContinuityContext; projectId?:string|null; notes?: ConversationNote[] },
+    input: {
+      roleplay?: RoleplayContext;
+      visualContinuity?: VisualContinuityContext;
+      projectId?: string | null;
+      notes?: ConversationNote[];
+      authorNote?: string;
+      lorebook?: LorebookEntry[];
+    },
   ) => request<ConversationSummary>("PATCH", `/conversations/${id}`, input),
   deleteConversation: (id: string) => request<void>("DELETE", `/conversations/${id}`),
   conversationTree: (id: string) => request<{ leafId: string | null; entries: Array<{ id: string; parentId: string | null; type: string; role?: string; preview: string; timestamp: string }> }>("GET", `/conversations/${id}/tree`),
   forkConversation: (id: string, entryId?: string) => request<ConversationSummary>("POST", `/conversations/${id}/fork`, { entryId }),
+  switchBranch: (id: string, entryId: string) =>
+    request<{ leafId: string; items: StoredMessage[] }>("POST", `/conversations/${id}/branch`, { entryId }),
+  usage: (days = 30) => request<UsageSummary>("GET", `/usage?days=${days}`),
+  presets: () => request<{ items: WritingPreset[] }>("GET", "/presets"),
+  savePresets: (items: WritingPreset[]) => request<{ items: WritingPreset[] }>("PUT", "/presets", { items }),
   messages: (id: string, after = -1) =>
     request<Paginated<StoredMessage>>("GET", `/conversations/${id}/messages?after=${after}`),
   /** `fromSeq` replays the conversation from that message: edit and regenerate. */

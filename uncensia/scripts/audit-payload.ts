@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { getBuiltinModel } from "@earendil-works/pi-ai/providers/all";
 import { isChatKind, type ModelSpec } from "@shared/types.ts";
 

@@ -14,6 +14,7 @@ import { seed } from "./store/seed.ts";
 import { Store } from "./store/store.ts";
 
 export interface Services {
+  firstBoot: boolean;
   db: Db;
   store: Store;
   sessions: Sessions;
@@ -39,7 +40,7 @@ export function createServices(
   const store = new Store(db);
   const vault = new SecretVault(store, loadMasterKey(options.masterKeyFile ?? paths.masterKey));
   const config = new Config(store, vault);
-  seed(store, config, vault);
+  const firstBoot = seed(store, config, vault);
   store.failStaleRuns();
   // Ordered after failStaleRuns, which is what makes those runs non-active and
   // so makes their unanswered approval requests recognisably orphaned.
@@ -78,6 +79,7 @@ export function createServices(
 
   let closing: Promise<void> | undefined;
   return {
+    firstBoot,
     db,
     store,
     sessions,
@@ -99,6 +101,7 @@ export function createServices(
       await jobs.close();
       await mcp.close();
       await sessions.close();
+      await retrieval.close();
       db.close();
     })(),
   };

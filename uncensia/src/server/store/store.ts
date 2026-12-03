@@ -38,12 +38,16 @@ import type {
   StoredEvent,
   StoredMessage,
   ThinkingLevel,
+  UsageSummary,
   VideoAsset,
 } from "@shared/types.ts";
 import {
+  AUTHOR_NOTE_MAX_CHARS,
   EMPTY_ROLEPLAY_CONTEXT,
   EMPTY_VISUAL_CONTINUITY_CONTEXT,
+  lorebookInputError,
   needsApiKey,
+  normalizedLorebook,
   normalizedNotes,
   notesInputError,
 } from "@shared/types.ts";
@@ -133,7 +137,9 @@ const filterByKind = (kind?: FileKind) =>
         : "";
 
 export class Store {
-  constructor(readonly db: Db) {}
+  constructor(readonly db: Db) {
+    this.vectorRevision = Number(this.getMeta("vector_revision") ?? "0") || 0;
+  }
 
   // ---------------------------------------------------------------- settings
 
@@ -191,6 +197,22 @@ export class Store {
 
   deleteSession(tokenHash: string) {
     this.db.run("DELETE FROM sessions WHERE token_hash = ?", tokenHash);
+  }
+
+  getSession(tokenHash: string): SessionRecord | undefined {
+    const row = this.db.get(
+      "SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?",
+      tokenHash,
+      Date.now(),
+    );
+    if (!row) return undefined;
+    return {
+      id: String(row.token_hash),
+      device: String(row.device),
+      createdAt: Number(row.created_at),
+      lastSeen: Number(row.last_seen),
+      expiresAt: Number(row.expires_at),
+    };
   }
 
   /** The hash is the id: it identifies a session without being usable as one. */
@@ -305,8 +327,8 @@ export class Store {
       `INSERT INTO models(id, provider_id, name, model, enabled, pinned, agent_tool, reasoning, input, context_window, max_tokens,
                           thinking_level, thinking_level_map, api_mode, kind, ops, params,
                           system_prompt,
-                          temperature, top_p, pricing, compat, sort_order, created_at, updated_at)
-       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          temperature, top_p, frequency_penalty, presence_penalty, min_p, pricing, compat, sort_order, created_at, updated_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          provider_id = excluded.provider_id, name = excluded.name, model = excluded.model,
          enabled = excluded.enabled, pinned = excluded.pinned, agent_tool = excluded.agent_tool,
@@ -316,7 +338,9 @@ export class Store {
          thinking_level = excluded.thinking_level, thinking_level_map = excluded.thinking_level_map,
          api_mode = excluded.api_mode, kind = excluded.kind, ops = excluded.ops, params = excluded.params,
          system_prompt = excluded.system_prompt,
-         temperature = excluded.temperature, top_p = excluded.top_p, pricing = excluded.pricing,
+         temperature = excluded.temperature, top_p = excluded.top_p,
+         frequency_penalty = excluded.frequency_penalty, presence_penalty = excluded.presence_penalty, min_p = excluded.min_p,
+         pricing = excluded.pricing,
          compat = excluded.compat, sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
       input.id,
       input.providerId,
@@ -338,6 +362,9 @@ export class Store {
       input.systemPrompt ?? null,
       input.temperature ?? null,
       input.topP ?? null,
+      input.frequencyPenalty ?? null,
+      input.presencePenalty ?? null,
+      input.minP ?? null,
       input.pricing ? JSON.stringify(input.pricing) : null,
       input.compat ? JSON.stringify(input.compat) : null,
       sortOrder,
@@ -457,6 +484,8 @@ export class Store {
         json(row.visual_continuity, EMPTY_VISUAL_CONTINUITY_CONTEXT),
       ),
       notes: normalizedNotes(json(row.notes, [])),
+      authorNote: String(row.author_note ?? ""),
+      lorebook: normalizedLorebook(json(row.lorebook, [])),
       archived: bool(row.archived),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
@@ -482,6 +511,8 @@ export class Store {
         json(row.visual_continuity, EMPTY_VISUAL_CONTINUITY_CONTEXT),
       ),
       notes: normalizedNotes(json(row.notes, [])),
+      authorNote: String(row.author_note ?? ""),
+      lorebook: normalizedLorebook(json(row.lorebook, [])),
       createdAt: Number(row.created_at),
       updatedAt: Number(row.updated_at),
       messageCount: Number(row.message_count),
@@ -701,6 +732,81 @@ export class Store {
       Date.now(),
       id,
     );
+  }
+
+  recordRunUsage(id: string, usage: { inputTokens: number; outputTokens: number; cost: number }) {
+    this.db.run(
+      "UPDATE runs SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost = cost + ?, updated_at = ? WHERE id = ?",
+      Math.max(0, Math.round(usage.inputTokens)),
+      Math.max(0, Math.round(usage.outputTokens)),
+      Number.isFinite(usage.cost) && usage.cost > 0 ? usage.cost : 0,
+      Date.now(),
+      id,
+    );
+  }
+
+  usageSummary(days = 30): UsageSummary {
+    const windowDays = Math.min(365, Math.max(1, Math.round(days)));
+    const since = Date.now() - windowDays * 24 * 60 * 60 * 1000;
+    const totals = this.db.get<{ runs: number; input: number; output: number; cost: number }>(
+      "SELECT COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM runs WHERE created_at >= ?",
+      since,
+    );
+    const jobTotals = this.db.get<{ jobs: number }>(
+      "SELECT COUNT(*) AS jobs FROM jobs WHERE created_at >= ?",
+      since,
+    );
+    const byModel = this.db
+      .all<{ model_id: string; runs: number; input: number; output: number; cost: number }>(
+        "SELECT model_id, COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM runs WHERE created_at >= ? GROUP BY model_id ORDER BY cost DESC, runs DESC",
+        since,
+      )
+      .map((row) => ({
+        modelId: String(row.model_id),
+        runs: Number(row.runs),
+        inputTokens: Number(row.input),
+        outputTokens: Number(row.output),
+        cost: Number(row.cost),
+      }));
+    const runDays = this.db.all<{ day: string; runs: number; input: number; output: number; cost: number }>(
+      "SELECT strftime('%Y-%m-%d', created_at / 1000, 'unixepoch', 'localtime') AS day, COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM runs WHERE created_at >= ? GROUP BY day ORDER BY day DESC LIMIT 30",
+      since,
+    );
+    const jobDays = new Map(
+      this.db
+        .all<{ day: string; jobs: number }>(
+          "SELECT strftime('%Y-%m-%d', created_at / 1000, 'unixepoch', 'localtime') AS day, COUNT(*) AS jobs FROM jobs WHERE created_at >= ? GROUP BY day",
+          since,
+        )
+        .map((row) => [String(row.day), Number(row.jobs)]),
+    );
+    const allDays = new Set<string>([...runDays.map((r) => String(r.day)), ...jobDays.keys()]);
+    const runDayMap = new Map(runDays.map((r) => [String(r.day), r]));
+    const byDay = [...allDays]
+      .sort()
+      .reverse()
+      .slice(0, 30)
+      .map((day) => {
+        const r = runDayMap.get(day);
+        return {
+          day,
+          runs: Number(r?.runs ?? 0),
+          inputTokens: Number(r?.input ?? 0),
+          outputTokens: Number(r?.output ?? 0),
+          cost: Number(r?.cost ?? 0),
+          jobs: jobDays.get(day) ?? 0,
+        };
+      });
+    return {
+      days: windowDays,
+      totalRuns: Number(totals?.runs ?? 0),
+      totalInputTokens: Number(totals?.input ?? 0),
+      totalOutputTokens: Number(totals?.output ?? 0),
+      totalCost: Number(totals?.cost ?? 0),
+      totalJobs: Number(jobTotals?.jobs ?? 0),
+      byModel,
+      byDay,
+    };
   }
 
   activeRun(conversationId: string) {
@@ -1279,7 +1385,7 @@ export class Store {
     this.db.run("DELETE FROM image_assets WHERE image_id = ?", id);
     this.db.run("DELETE FROM video_assets WHERE video_id = ?", id);
     // Chunks and their vectors go with it, by cascade rather than by statement.
-    this.vectorRevision += 1;
+    this.bumpVectorRevision();
     return file;
   }
 
@@ -1319,7 +1425,7 @@ export class Store {
     });
     if (!replaced) return false;
     // Re-chunking drops the old chunks, and their vectors with them.
-    this.vectorRevision += 1;
+    this.bumpVectorRevision();
     return true;
   }
 
@@ -1471,6 +1577,11 @@ export class Store {
    */
   private vectorRevision = 0;
 
+  private bumpVectorRevision() {
+    this.vectorRevision += 1;
+    this.setMeta("vector_revision", String(this.vectorRevision));
+  }
+
   embeddingRevision() {
     return this.vectorRevision;
   }
@@ -1499,7 +1610,7 @@ export class Store {
       return true;
     });
     if (!replaced) return false;
-    this.vectorRevision += 1;
+    this.bumpVectorRevision();
     return true;
   }
 
@@ -1527,6 +1638,30 @@ export class Store {
       id,
     );
     return notes;
+  }
+
+  setConversationAuthorNote(id: string, input: string) {
+    const note = input.trim().slice(0, AUTHOR_NOTE_MAX_CHARS);
+    this.db.run(
+      "UPDATE conversations SET author_note = ?, updated_at = ? WHERE id = ?",
+      note,
+      Date.now(),
+      id,
+    );
+    return note;
+  }
+
+  setConversationLorebook(id: string, input: unknown) {
+    const error = lorebookInputError(input);
+    if (error) throw Object.assign(new Error(error), { code: "invalid_request" });
+    const entries = normalizedLorebook(input);
+    this.db.run(
+      "UPDATE conversations SET lorebook = ?, updated_at = ? WHERE id = ?",
+      JSON.stringify(entries),
+      Date.now(),
+      id,
+    );
+    return entries;
   }
 
   parseVisualContinuity(input: unknown) {
@@ -2068,6 +2203,9 @@ function toModelSpec(row: Record<string, unknown>): ModelSpec {
     systemPrompt: (row.system_prompt as string | null) ?? null,
     temperature: row.temperature == null ? null : Number(row.temperature),
     topP: row.top_p == null ? null : Number(row.top_p),
+    frequencyPenalty: row.frequency_penalty == null ? null : Number(row.frequency_penalty),
+    presencePenalty: row.presence_penalty == null ? null : Number(row.presence_penalty),
+    minP: row.min_p == null ? null : Number(row.min_p),
     pricing: json<ModelSpec["pricing"]>(row.pricing, null),
     compat: json<Record<string, unknown> | null>(row.compat, null),
     sortOrder: Number(row.sort_order),
