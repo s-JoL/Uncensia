@@ -734,11 +734,16 @@ export class Store {
     );
   }
 
-  recordRunUsage(id: string, usage: { inputTokens: number; outputTokens: number; cost: number }) {
+  recordRunUsage(
+    id: string,
+    usage: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number; cost: number },
+  ) {
     this.db.run(
-      "UPDATE runs SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost = cost + ?, updated_at = ? WHERE id = ?",
+      "UPDATE runs SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cache_read_tokens = cache_read_tokens + ?, cache_write_tokens = cache_write_tokens + ?, cost = cost + ?, updated_at = ? WHERE id = ?",
       Math.max(0, Math.round(usage.inputTokens)),
       Math.max(0, Math.round(usage.outputTokens)),
+      Math.max(0, Math.round(usage.cacheReadTokens ?? 0)),
+      Math.max(0, Math.round(usage.cacheWriteTokens ?? 0)),
       Number.isFinite(usage.cost) && usage.cost > 0 ? usage.cost : 0,
       Date.now(),
       id,
@@ -748,8 +753,8 @@ export class Store {
   usageSummary(days = 30): UsageSummary {
     const windowDays = Math.min(365, Math.max(1, Math.round(days)));
     const since = Date.now() - windowDays * 24 * 60 * 60 * 1000;
-    const totals = this.db.get<{ runs: number; input: number; output: number; cost: number }>(
-      "SELECT COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM runs WHERE created_at >= ?",
+    const totals = this.db.get<{ runs: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number }>(
+      "SELECT COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cache_read_tokens), 0) AS cacheRead, COALESCE(SUM(cache_write_tokens), 0) AS cacheWrite, COALESCE(SUM(cost), 0) AS cost FROM runs WHERE created_at >= ?",
       since,
     );
     const jobTotals = this.db.get<{ jobs: number }>(
@@ -757,8 +762,8 @@ export class Store {
       since,
     );
     const byModel = this.db
-      .all<{ model_id: string; runs: number; input: number; output: number; cost: number }>(
-        "SELECT model_id, COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM runs WHERE created_at >= ? GROUP BY model_id ORDER BY cost DESC, runs DESC",
+      .all<{ model_id: string; runs: number; input: number; output: number; cache_read: number; cache_write: number; cost: number }>(
+        "SELECT model_id, COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cache_read_tokens), 0) AS cache_read, COALESCE(SUM(cache_write_tokens), 0) AS cache_write, COALESCE(SUM(cost), 0) AS cost FROM runs WHERE created_at >= ? GROUP BY model_id ORDER BY cost DESC, runs DESC",
         since,
       )
       .map((row) => ({
@@ -766,10 +771,12 @@ export class Store {
         runs: Number(row.runs),
         inputTokens: Number(row.input),
         outputTokens: Number(row.output),
+        cacheReadTokens: Number(row.cache_read),
+        cacheWriteTokens: Number(row.cache_write),
         cost: Number(row.cost),
       }));
     const runDays = this.db.all<{ day: string; runs: number; input: number; output: number; cost: number }>(
-      "SELECT strftime('%Y-%m-%d', created_at / 1000, 'unixepoch', 'localtime') AS day, COUNT(*) AS runs, COALESCE(SUM(input_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM runs WHERE created_at >= ? GROUP BY day ORDER BY day DESC LIMIT 30",
+      "SELECT strftime('%Y-%m-%d', created_at / 1000, 'unixepoch', 'localtime') AS day, COUNT(*) AS runs, COALESCE(SUM(input_tokens + cache_read_tokens + cache_write_tokens), 0) AS input, COALESCE(SUM(output_tokens), 0) AS output, COALESCE(SUM(cost), 0) AS cost FROM runs WHERE created_at >= ? GROUP BY day ORDER BY day DESC LIMIT 30",
       since,
     );
     const jobDays = new Map(
@@ -802,6 +809,8 @@ export class Store {
       totalRuns: Number(totals?.runs ?? 0),
       totalInputTokens: Number(totals?.input ?? 0),
       totalOutputTokens: Number(totals?.output ?? 0),
+      totalCacheReadTokens: Number(totals?.cacheRead ?? 0),
+      totalCacheWriteTokens: Number(totals?.cacheWrite ?? 0),
       totalCost: Number(totals?.cost ?? 0),
       totalJobs: Number(jobTotals?.jobs ?? 0),
       byModel,

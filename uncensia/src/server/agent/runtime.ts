@@ -625,11 +625,13 @@ export class Runtime {
           const message = event.message as { role?: string; toolCallId?: string; content?: unknown };
           if (message.role === "assistant") {
             toolBatchSize = Array.isArray(message.content) ? message.content.filter(part => part.type === "toolCall").length : 0;
-            const usage = (event.message as { usage?: { input?: number; output?: number; cost?: { total?: number } } }).usage;
-            if (usage && (usage.input || usage.output || usage.cost?.total)) {
+            const usage = (event.message as { usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number } } }).usage;
+            if (usage && (usage.input || usage.output || usage.cacheRead || usage.cacheWrite || usage.cost?.total)) {
               this.store.recordRunUsage(runId, {
                 inputTokens: Number(usage.input ?? 0),
                 outputTokens: Number(usage.output ?? 0),
+                cacheReadTokens: Number(usage.cacheRead ?? 0),
+                cacheWriteTokens: Number(usage.cacheWrite ?? 0),
                 cost: Number(usage.cost?.total ?? 0),
               });
             }

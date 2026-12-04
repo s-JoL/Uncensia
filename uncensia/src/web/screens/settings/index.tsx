@@ -171,7 +171,7 @@ export function Settings({
                       <div className="rounded-lg border bg-card p-3">
                         <div className="text-xs text-muted-foreground">{uiText("总 Token")}</div>
                         <div className="mt-1 text-lg font-semibold">
-                          {((usage.totalInputTokens + usage.totalOutputTokens) / 1000).toFixed(1)}k
+                          {((usage.totalInputTokens + usage.totalOutputTokens + usage.totalCacheReadTokens + usage.totalCacheWriteTokens) / 1000).toFixed(1)}k
                         </div>
                       </div>
                       <div className="rounded-lg border bg-card p-3">
@@ -179,16 +179,32 @@ export function Settings({
                         <div className="mt-1 text-lg font-semibold">${usage.totalCost.toFixed(3)}</div>
                       </div>
                     </div>
+                    {(usage.totalCacheReadTokens > 0 || usage.totalCacheWriteTokens > 0) ? (() => {
+                      const promptTotal = usage.totalInputTokens + usage.totalCacheReadTokens + usage.totalCacheWriteTokens;
+                      const hitRate = promptTotal > 0 ? Math.round((usage.totalCacheReadTokens / promptTotal) * 100) : 0;
+                      return (
+                        <p className="text-xs text-muted-foreground">
+                          {uiText("缓存命中率：{0}%（命中 {1}k / 写入 {2}k）", [
+                            hitRate,
+                            (usage.totalCacheReadTokens / 1000).toFixed(1),
+                            (usage.totalCacheWriteTokens / 1000).toFixed(1),
+                          ])}
+                        </p>
+                      );
+                    })() : null}
                     {usage.byModel.length ? (
                       <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
-                        {usage.byModel.slice(0, 6).map((item) => (
-                          <div key={item.modelId} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5">
-                            <span className="truncate font-mono">{item.modelId}</span>
-                            <span className="shrink-0">
-                              {item.runs} {uiText("次")} · {((item.inputTokens + item.outputTokens) / 1000).toFixed(1)}k · ${item.cost.toFixed(3)}
-                            </span>
-                          </div>
-                        ))}
+                        {usage.byModel.slice(0, 6).map((item) => {
+                          const totalTok = item.inputTokens + item.outputTokens + item.cacheReadTokens + item.cacheWriteTokens;
+                          return (
+                            <div key={item.modelId} className="flex items-center justify-between gap-2 rounded border px-2.5 py-1.5">
+                              <span className="truncate font-mono">{item.modelId}</span>
+                              <span className="shrink-0">
+                                {item.runs} {uiText("次")} · {(totalTok / 1000).toFixed(1)}k · ${item.cost.toFixed(3)}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     ) : null}
                   </SectionBody>

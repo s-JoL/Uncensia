@@ -257,7 +257,14 @@ export function withRuntimeContext(messages: AgentMessage[], context: string, au
   if (lastUser < 0) return [...messages, { role: 'user', content: suffix, timestamp: 0 }];
   return messages.map((message, index) => {
     if (index !== lastUser || message.role !== 'user') return message;
-    return { ...message, content: typeof message.content === 'string' ? message.content + suffix : [...message.content, { type: 'text' as const, text: suffix }] };
+    // Keep the durable user text as its own block before the volatile context
+    // block so Anthropic prompt caching can place a breakpoint on the durable
+    // prefix without being invalidated when `<uncensia-current-context>` moves
+    // to the next turn.
+    const blocks = typeof message.content === 'string'
+      ? [{ type: 'text' as const, text: message.content }]
+      : [...message.content];
+    return { ...message, content: [...blocks, { type: 'text' as const, text: suffix }] };
   });
 }
 

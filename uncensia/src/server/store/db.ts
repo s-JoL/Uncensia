@@ -33,6 +33,8 @@ export class Db {
       ["runs", "task_id", "TEXT"],
       ["runs", "input_tokens", "INTEGER NOT NULL DEFAULT 0"],
       ["runs", "output_tokens", "INTEGER NOT NULL DEFAULT 0"],
+      ["runs", "cache_read_tokens", "INTEGER NOT NULL DEFAULT 0"],
+      ["runs", "cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"],
       ["runs", "cost", "REAL NOT NULL DEFAULT 0"],
       ["conversations", "notes", "TEXT NOT NULL DEFAULT '[]'"],
       ["conversations", "author_note", "TEXT NOT NULL DEFAULT ''"],

@@ -30,14 +30,26 @@ function apiFor(mode: ApiMode) {
  * including ones added later, and an explicit value in the row still wins so a
  * gateway that lags upstream can opt out.
  */
-function anthropicCompat(spec: ModelSpec): Record<string, unknown> | undefined {
+function modelCompat(spec: ModelSpec, baseUrl: string): Record<string, unknown> | undefined {
   const configured = spec.compat ?? undefined;
-  if (spec.apiMode !== "anthropic-messages") return configured;
-  if (configured && "forceAdaptiveThinking" in configured) return configured;
-  const builtin = getBuiltinModel("anthropic", spec.model as never) as { compat?: Record<string, unknown> } | undefined;
-  const adaptive = builtin?.compat?.forceAdaptiveThinking;
-  if (adaptive === undefined) return configured;
-  return { ...configured, forceAdaptiveThinking: adaptive };
+  if (spec.apiMode === "anthropic-messages") {
+    if (configured && "forceAdaptiveThinking" in configured) return configured;
+    const builtin = getBuiltinModel("anthropic", spec.model as never) as { compat?: Record<string, unknown> } | undefined;
+    const adaptive = builtin?.compat?.forceAdaptiveThinking;
+    if (adaptive === undefined) return configured;
+    return { ...configured, forceAdaptiveThinking: adaptive };
+  }
+  // Pi AI checks `provider === "openrouter"` for Anthropic cache_control on
+  // OpenRouter, which misses Uncensia's namespaced `openrouter::openai-chat`.
+  if (
+    spec.apiMode === "openai-chat" &&
+    baseUrl.includes("openrouter.ai") &&
+    spec.model.startsWith("anthropic/") &&
+    !(configured && "cacheControlFormat" in configured)
+  ) {
+    return { ...configured, cacheControlFormat: "anthropic" };
+  }
+  return configured;
 }
 
 /**
@@ -125,7 +137,7 @@ export class ModelRegistry {
       },
       contextWindow: spec.contextWindow,
       maxTokens: spec.maxTokens,
-      compat: anthropicCompat(spec),
+      compat: modelCompat(spec, baseUrl),
     }));
     const vault = this.vault;
     const auth = providerAuth(provider);

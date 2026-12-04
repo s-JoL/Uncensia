@@ -1138,5 +1138,6 @@
   "命中关键词时注入的设定内容……": "Lore injected when keywords match…",
   "上一版本": "Previous version",
   "下一版本": "Next version",
-  "作者注": "Author's Note"
+  "作者注": "Author's Note",
+  "缓存命中率：{0}%（命中 {1}k / 写入 {2}k）": "Cache hit rate: {0}% ({1}k read / {2}k write)"
 }

@@ -655,9 +655,19 @@ export interface UsageSummary {
   totalRuns: number;
   totalInputTokens: number;
   totalOutputTokens: number;
+  totalCacheReadTokens: number;
+  totalCacheWriteTokens: number;
   totalCost: number;
   totalJobs: number;
-  byModel: Array<{ modelId: string; runs: number; inputTokens: number; outputTokens: number; cost: number }>;
+  byModel: Array<{
+    modelId: string;
+    runs: number;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    cost: number;
+  }>;
   byDay: Array<{ day: string; runs: number; inputTokens: number; outputTokens: number; cost: number; jobs: number }>;
 }
 
