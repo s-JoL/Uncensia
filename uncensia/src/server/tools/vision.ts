@@ -21,25 +21,51 @@ export function viewImageTool(store: Store): AgentTool {
     name: "view_image",
     label: "view_image",
     description:
-      "Look at an image that already exists — one the user uploaded, one you generated, or one named by an [image image_id=…] line earlier in the conversation. Copy the image_id exactly. Call this whenever your answer depends on what the picture actually shows; editing an image does not require it, because edit_image reads the pixels itself. " + IMAGE_DISPLAY_DESCRIPTION,
+      "Look at one or more images (up to 4 at once for side-by-side face/outfit/series consistency comparison) that already exist — uploaded, generated, or named by [image image_id=…] earlier in the conversation. Copy each image_id exactly. Call this whenever your answer depends on what the picture actually shows; editing an image does not require it, because edit_image reads the pixels itself. " + IMAGE_DISPLAY_DESCRIPTION,
     parameters: Type.Unsafe({
       type: "object",
       properties: {
         intent: { type: "string", description: INTENT_DESCRIPTION },
-        image_id: { type: "string", description: "The exact image_id to look at." },
+        image_id: { type: "string", description: "One exact image_id to look at." },
+        image_ids: {
+          type: "array",
+          items: { type: "string" },
+          maxItems: 4,
+          description: "Optional list of up to 4 exact image_ids to inspect together side-by-side (e.g. comparing a reference portrait against newly generated frames).",
+        },
       },
-      required: ["intent", "image_id"],
+      required: ["intent"],
     }),
     execute: async (_callId, params) => {
-      const id = String((params as { image_id?: unknown })?.image_id ?? "").trim();
-      const located = locateImage(store, id);
-      const encoded = located && (await encodeForModel(id, located.diskPath, located.mime));
-      if (!encoded) {
-        throw new Error(`There is no readable image ${id}. Copy an image_id exactly as it appears in the conversation.`);
+      const args = (params ?? {}) as { image_id?: unknown; image_ids?: unknown };
+      const requested = [
+        ...(typeof args.image_id === "string" && args.image_id.trim() ? [args.image_id.trim()] : []),
+        ...(Array.isArray(args.image_ids) ? args.image_ids.filter((v): v is string => typeof v === "string" && Boolean(v.trim())).map((v) => v.trim()) : []),
+      ];
+      const uniqueIds = [...new Set(requested)].slice(0, 4);
+      if (!uniqueIds.length) {
+        throw new Error("Provide image_id or image_ids with at least one exact image ID.");
+      }
+      const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [];
+      const imageRefs: Array<{ image_id: string; mime_type: string }> = [];
+      for (const id of uniqueIds) {
+        const located = locateImage(store, id);
+        const encoded = located && (await encodeForModel(id, located.diskPath, located.mime));
+        if (!encoded) {
+          throw new Error(`There is no readable image ${id}. Copy an image_id exactly as it appears in the conversation.`);
+        }
+        content.push({ type: "text", text: `Image ${id}.` }, { type: "image", ...encoded });
+        imageRefs.push({ image_id: id, mime_type: located!.mime });
       }
       return {
-        content: [{ type: "text" as const, text: `Image ${id}.` }, { type: "image" as const, ...encoded }],
-        details: { structuredContent: { image_id: id, mime_type: located!.mime } },
+        content,
+        details: {
+          structuredContent: {
+            image_id: imageRefs[0]!.image_id,
+            mime_type: imageRefs[0]!.mime_type,
+            image_refs: imageRefs,
+          },
+        },
       };
     },
   };

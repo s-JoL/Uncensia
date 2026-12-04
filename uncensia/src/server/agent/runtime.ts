@@ -355,13 +355,13 @@ export class Runtime {
 
     // Populated from Pi's effective resources, not a second directory scan.
     let skills: UncensiaSkill[] = [];
-    const visualContinuity = conversation.visualContinuity;
     const store = this.store;
     const skillContext: SkillRuntimeContext = {
-      roleplay: conversation.roleplay,
-      visualContinuity,
-      // Read live so a note the assistant saves earlier in this run reaches a
-      // skill it loads later in the same run.
+      // Read live so updates to notes, roleplay, or visual continuity
+      // (such as a newly generated frame advancing lastImageId/lastPrompt)
+      // reach any skill loaded later in the same run.
+      get roleplay() { return store.getConversation(conversationId)?.roleplay; },
+      get visualContinuity() { return store.getConversation(conversationId)?.visualContinuity; },
       get notes() { return store.getConversation(conversationId)?.notes ?? []; },
     };
 
@@ -565,7 +565,7 @@ export class Runtime {
                 .join("\n");
             });
           const triggeredLorebook = matchLorebookEntries(liveConv?.lorebook ?? [], recentTexts);
-          const runtimeContext = buildModelContext({ ...contextInput,
+          const built = buildModelContext({ ...contextInput,
             project: currentProject,
             feedback: listFeedback(this.store, conversationId, 10),
             memories: this.store.listMemories(),
@@ -575,14 +575,14 @@ export class Runtime {
             searchableFiles: [...searchableFiles.filter(file => file.currentRequest), ...this.store.searchableFiles(currentProject?.id ?? null).filter(file => !attachedIds.has(file.id)).map(file => ({ ...file, currentRequest: false }))],
             triggeredLorebook,
             authorNote: liveConv?.authorNote,
-          }).runtimeContext;
+          });
           return withRuntimeContext(await hydrateCurrentImages(
             boundToolResults(messages.flatMap(message => {
               const boundary = (message as { uncensiaRunId?: string }).uncensiaRunId === runId ? 0 : 1;
               return transformExpandedSkillMessages([message], boundary, skills, skillContext);
             })),
             spec.input.includes("image") ? freshImageIds : new Set(), this.store,
-          ), runtimeContext + uploadedImageContext(uploads));
+          ), built.runtimeContext + uploadedImageContext(uploads), built.authorNote);
         },
         // Summaries outlive this run. Keep user arguments and exact asset IDs,
         // but do not bake temporary skill procedures/personas into a summary.
@@ -653,9 +653,13 @@ export class Runtime {
           const meta = (event.result as { details?: { structuredContent?: unknown } } | undefined)?.details
             ?.structuredContent;
           const ref = imageRef(meta);
+          const declaredRefs = Array.isArray((meta as { image_refs?: unknown[] } | undefined)?.image_refs)
+            ? ((meta as { image_refs: unknown[] }).image_refs.map((item) => imageRef(item)).filter(Boolean) as ImageRef[])
+            : [];
           const images = (event.result as { content?: Array<{ type: string; data?: string; mimeType?: string }> })?.content?.filter((part) => part.type === "image" && part.data) ?? [];
           const refs: ImageRef[] = [];
           for (const [index, image] of images.entries()) {
+            if (declaredRefs[index]) { refs.push(declaredRefs[index]!); continue; }
             if (index === 0 && ref) { refs.push(ref); continue; }
             const mime = image.mimeType ?? "image/png";
             const id = await saveImageBytes(this.store, Buffer.from(image.data!, "base64"), { mime, provider: "tool", model: event.toolName });
@@ -702,7 +706,7 @@ export class Runtime {
       if (cancel.signal.aborted) throw new Error("Run stopped by the user");
       if (input.compact) {
         if (!agent.sdk) throw new Error("This loop does not support session compaction");
-        await agent.sdk.compact("Preserve exact asset IDs and user-assigned image roles, unfinished goals and the user's explicit choices. Do not invent completed work.");
+        await agent.sdk.compact("Preserve exact asset IDs and user-assigned image roles, unfinished goals, user explicit choices, and for stories/roleplay: chronological plot events, character physical/emotional states, locations, wardrobe/props, who knows what, agreed POV/tone, and unresolved story hooks. Do not invent completed work.");
       } else if (input.continue && canResume(history)) await agent.continue();
       else await agent.prompt(input.message.trim(), media);
       if (entry.aborted) throw new Error("Run stopped by the user");

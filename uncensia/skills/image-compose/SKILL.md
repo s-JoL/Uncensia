@@ -14,7 +14,7 @@ Use the user's declared roles, not upload order. A provided stable image ID is a
 
 Send an extra image only when it contributes something visible that words cannot lock: a face, body, garment, object, place, texture, or pose. Alternate takes of the same subject usually need one chosen base. A reference that contributes only its visual treatment belongs to `image-style`.
 
-Give every input explicit requested responsibilities, then state how the result fits together. Refer to extras as `[Image 2]`, `[Image 3]`, in the same order they were sent:
+Give every input explicit requested responsibilities, then state how the result fits together. Refer to inputs explicitly in order (`Image 1` for `source_image_id`, `Image 2` / `Image 3` for `additional_source_image_ids`, matching the exact order sent):
 
 - First image: the base scene or subject and what must remain.
 - Each later image: its requested destinations and contributions—identity, body, garment, object, material, pose geometry, light, or setting.

@@ -65,6 +65,36 @@ async function follow(r: GenerationRequest, ctx: GenerationContext, id: string):
   throw new GenerationError(`Siray task ${id} timed out; check its status before resubmitting`, "timeout");
 }
 
+const LARGE_SOURCE_BYTES = 1_500_000;
+
+/**
+ * Large opaque 2K PNGs (4-8 MB each) bloat multi-reference JSON POST bodies to
+ * 30+ MB and risk upload timeouts. Re-encoding opaque sources over 1.5 MB as
+ * high-quality JPEG (q=92, max edge 2048) cuts upload size ~15x while keeping
+ * visual fidelity intact; transparent PNGs are preserved losslessly.
+ */
+async function encodeSourceDataUri(source: { bytes: Buffer; mime: string }): Promise<string> {
+  if (source.bytes.byteLength > LARGE_SOURCE_BYTES && source.mime.startsWith("image/") && source.mime !== "image/gif") {
+    try {
+      const { default: sharp } = await import("sharp");
+      const meta = await sharp(source.bytes, { animated: false }).metadata();
+      if (!meta.hasAlpha) {
+        const compressed = await sharp(source.bytes, { animated: false })
+          .rotate()
+          .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
+          .jpeg({ quality: 92 })
+          .toBuffer();
+        if (compressed.byteLength < source.bytes.byteLength) {
+          return `data:image/jpeg;base64,${compressed.toString("base64")}`;
+        }
+      }
+    } catch {
+      // Fall back to original bytes if sharp cannot inspect or encode the image.
+    }
+  }
+  return `data:${source.mime};base64,${source.bytes.toString("base64")}`;
+}
+
 export const sirayAdapter: GenerationAdapter = {
   id: "siray-media",
   runs: ["text_to_image", "image_to_image", "text_to_video", "image_to_video"],
@@ -88,7 +118,7 @@ export const sirayAdapter: GenerationAdapter = {
       const value = name === "prompt" ? r.prompt : r.params[name] ?? field.default;
       if (value !== undefined) body[name] = value;
     }
-    const sources = r.sources.map(s => `data:${s.mime};base64,${s.bytes.toString("base64")}`);
+    const sources = await Promise.all(r.sources.map(encodeSourceDataUri));
     if (p.sources === "images" && sources.length) body.images = sources;
     if (p.sources === "frames") { body.image = sources[0]; if (sources[1]) body.end_image = sources[1]; }
     const response = await payload(await http(endpoint(r), { method: "POST", headers: { authorization: `Bearer ${ctx.apiKey}`, "content-type": "application/json" }, body: JSON.stringify(body), cancel: ctx.signal, timeoutMs: 60_000, attempts: 1, label: r.spec.name }), true);

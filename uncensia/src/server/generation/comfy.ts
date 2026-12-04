@@ -475,8 +475,11 @@ async function waitForOutput(
     // half-minutes, because a figure that ticks every second is a row rewritten
     // every second to say the same thing.
     const silent = Date.now() - live.at;
-    if (live.executing && silent > STALL_MS) {
-      note = `${note} · 已 ${Math.floor(silent / 30_000) / 2} 分钟没有进展`;
+    if (silent > STALL_MS) {
+      const mins = Math.floor(silent / 30_000) / 2;
+      note = live.executing
+        ? `${note} · 已 ${mins} 分钟没有进展`
+        : `${note || "等待 ComfyUI"} · 已 ${mins} 分钟无进展（如卡死可取消并重启 ComfyUI）`;
     }
 
     if (note && (note !== lastNote || live.fraction !== lastFraction)) {

@@ -243,9 +243,16 @@ export function messageText(message: unknown) {
 }
 
 /** Model-only live data: preserve every SDK history entry and tool pairing. */
-export function withRuntimeContext(messages: AgentMessage[], context: string): AgentMessage[] {
-  if (!context) return messages;
-  const suffix = '\n\n<uncensia-current-context>\n' + context + '\n</uncensia-current-context>';
+export function withRuntimeContext(messages: AgentMessage[], context: string, authorNote = ""): AgentMessage[] {
+  const parts: string[] = [];
+  if (context) parts.push(`<uncensia-current-context>\n${context}\n</uncensia-current-context>`);
+  if (authorNote.trim()) {
+    parts.push(
+      `<uncensia-author-note>\nActive writing and style direction set by the user for this turn (apply directly to your response; do not mention this tag):\n${authorNote.trim()}\n</uncensia-author-note>`,
+    );
+  }
+  if (!parts.length) return messages;
+  const suffix = `\n\n${parts.join("\n\n")}`;
   const lastUser = messages.findLastIndex(message => message.role === 'user');
   if (lastUser < 0) return [...messages, { role: 'user', content: suffix, timestamp: 0 }];
   return messages.map((message, index) => {

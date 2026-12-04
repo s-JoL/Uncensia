@@ -321,14 +321,18 @@ export function buildModelContext(input: {
     buildLorebookContext(input.triggeredLorebook ?? []),
     // Attachment bodies belong to this request only; old turns retain IDs.
     buildAttachmentContext(input.attachments ?? []),
-    input.authorNote?.trim() ? `# Author's Note (active writing direction for this turn)\n${input.authorNote.trim()}` : "",
   ];
-  return { systemPrompt: stableParts.filter(Boolean).join("\n\n"), runtimeContext: volatileParts.filter(Boolean).join("\n\n") };
+  const authorNote = input.authorNote?.trim() ?? "";
+  return {
+    systemPrompt: stableParts.filter(Boolean).join("\n\n"),
+    runtimeContext: volatileParts.filter(Boolean).join("\n\n"),
+    authorNote,
+  };
 }
 
 
 /** Combined rendering for inspection; Runtime sends the two layers separately. */
 export function buildModelSystemPrompt(input: Parameters<typeof buildModelContext>[0]) {
   const context = buildModelContext(input);
-  return [context.systemPrompt, context.runtimeContext].filter(Boolean).join("\n\n");
+  return [context.systemPrompt, context.runtimeContext, context.authorNote].filter(Boolean).join("\n\n");
 }

@@ -103,7 +103,7 @@ async function resultFor(job: JobRecord, store: Store) {
   const content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [
     {
       type: "text",
-      text: `Produced image ${asset.assetId}.\n${JSON.stringify(structured)}\n${IMAGE_DISPLAY_DESCRIPTION}\nUse image_id as source_image_id for edits.`,
+      text: `Produced image ${asset.assetId}.\n${JSON.stringify(structured)}\n${IMAGE_DISPLAY_DESCRIPTION}\nUse image_id as source_image_id for edits. Inspect the returned pixels for anatomy, count, face/wardrobe consistency, and requested details before presenting.`,
     },
   ];
   const located = locateImage(store, asset.assetId);

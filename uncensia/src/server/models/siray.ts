@@ -17,7 +17,7 @@ const SEEDREAM_BACKGROUND: JsonSchema = { ...choice("背景", ["auto", "transpar
 export const sirayModels: ModelInput[] = [
   row("bytedance/seedream-5.5-i2i-spicy", "Seedream 5.5 Spicy · I2I", "image", ["image_to_image"], {
     sources: "images", maxSources: 10, required: ["prompt", "size"], fields: {
-      prompt,
+      prompt: { ...prompt, description: "Concise full sentences (Chinese or English). State the exact visual delta, dependent lighting/shadow/fabric changes, and explicitly anchor unchanged face, hair, body proportions, framing, and background. For multi-image edits, name each input in order as Image 1, Image 2, etc. Be concrete and direct on poses and visible details. For cut-outs, set background='transparent', output_format='png', and end with 'Set a transparent background.'." },
       size: choice("输出尺寸", SEEDREAM_SIZES),
       background: SEEDREAM_BACKGROUND,
       output_format: { ...choice("文件格式", ["jpg", "png"]), default: "png", audience: "studio" },
@@ -25,7 +25,7 @@ export const sirayModels: ModelInput[] = [
   }),
   row("bytedance/seedream-5.5-t2i-spicy", "Seedream 5.5 Spicy · T2I", "image", ["text_to_image"], {
     sources: "none", maxSources: 0, required: ["prompt", "size"], fields: {
-      prompt: { ...prompt, description: "Describe the image to create." },
+      prompt: { ...prompt, description: "Concise full sentences (Chinese or English). Put subject(s), exact pose/action, point of contact, and visible clothing/details first, followed by setting, camera framing, lighting, and palette. Quote any rendered text verbatim. For alpha cut-outs, set background='transparent', output_format='png', and end with 'Set a transparent background.'." },
       size: choice("输出尺寸", SEEDREAM_SIZES),
       background: SEEDREAM_BACKGROUND,
       output_format: { ...choice("文件格式", ["jpg", "png"]), default: "png", audience: "studio" },

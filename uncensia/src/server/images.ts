@@ -199,9 +199,9 @@ export async function encodeForModel(id: string, diskPath: string, mime: string)
           })
           // Transparency reads as black to a model that has no alpha channel.
           .flatten({ background: "#ffffff" })
-          // sharp's own default for jpeg() and webp(); named rather than omitted
-          // so a future change to it is a decision here, not an upgrade.
-          .jpeg({ quality: 80 })
+          // High enough to preserve eyes, hands, small text, and skin texture for
+          // aesthetic/consistency critique without blowing up payload size.
+          .jpeg({ quality: 88 })
           .toFile(staging);
         fs.renameSync(staging, cached);
       } catch (error) {
