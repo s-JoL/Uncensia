@@ -46,6 +46,67 @@ const POLL_MS = 1_000;
 const TOTAL_TIMEOUT_MS = 600_000;
 const MAX_ATTEMPTS = 4;
 const DEFAULT_MAX_PIXELS = 1_900_000;
+/** Unload ComfyUI models after 30 minutes idle so the GPU frees VRAM when unused. */
+const DEFAULT_IDLE_UNLOAD_MS = 30 * 60_000;
+
+const activeByBase = new Map<string, number>();
+const idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function idleUnloadMs() {
+  const raw = process.env.UNCENSIA_COMFY_IDLE_UNLOAD_MS;
+  if (raw == null || raw === "") return DEFAULT_IDLE_UNLOAD_MS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_IDLE_UNLOAD_MS;
+}
+
+function markComfyBusy(base: string) {
+  const existing = idleTimers.get(base);
+  if (existing) {
+    clearTimeout(existing);
+    idleTimers.delete(base);
+  }
+  activeByBase.set(base, (activeByBase.get(base) ?? 0) + 1);
+}
+
+function markComfyIdle(base: string) {
+  const remaining = Math.max(0, (activeByBase.get(base) ?? 1) - 1);
+  if (remaining > 0) {
+    activeByBase.set(base, remaining);
+    return;
+  }
+  activeByBase.delete(base);
+  const delayMs = idleUnloadMs();
+  if (!delayMs) return;
+  const timer = setTimeout(() => {
+    idleTimers.delete(base);
+    if ((activeByBase.get(base) ?? 0) > 0) return;
+    void unloadIdleComfy(base);
+  }, delayMs);
+  timer.unref();
+  idleTimers.set(base, timer);
+}
+
+async function unloadIdleComfy(base: string) {
+  try {
+    // Respect jobs started directly in ComfyUI outside Uncensia.
+    const queueRes = await fetch(`${base}/queue`, { signal: AbortSignal.timeout(4_000) });
+    if (queueRes.ok) {
+      const queue = (await queueRes.json()) as { queue_running?: unknown[]; queue_pending?: unknown[] };
+      if ((queue.queue_running?.length ?? 0) > 0 || (queue.queue_pending?.length ?? 0) > 0) return;
+    }
+    const res = await fetch(`${base}/free`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ unload_models: true, free_memory: true }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      console.log(`[comfy] freed idle VRAM on ${base} after ${Math.round(idleUnloadMs() / 60_000)}m`);
+    }
+  } catch {
+    // Best-effort cleanup; ignore if ComfyUI was already shut down or unreachable.
+  }
+}
 
 /** Sizes the Lustify workflow was tuned for; a model row can replace them. */
 const DEFAULT_SIZES: Record<string, [number, number]> = {
@@ -650,11 +711,14 @@ export const comfyAdapter: GenerationAdapter = {
       bind(graph, bindings.height, height);
     }
 
-    const promptId = await queueUp(base, graph, randomUUID(), ctx.signal);
-    ctx.adopt(promptId);
-    ctx.progress(null, "已提交");
-    const live = follow(base, promptId, graph);
+    markComfyBusy(base);
+    let promptId = "";
+    let live: Live | undefined;
     try {
+      promptId = await queueUp(base, graph, randomUUID(), ctx.signal);
+      ctx.adopt(promptId);
+      ctx.progress(null, "已提交");
+      live = follow(base, promptId, graph);
       const output = await waitForOutput(base, promptId, live, ctx);
       if (output.kind === "video") {
         // The first frame of an image-to-video is the still a client can show
@@ -689,10 +753,11 @@ export const comfyAdapter: GenerationAdapter = {
         providerRequestId: promptId,
       };
     } catch (error) {
-      await cancelPrompt(base, promptId);
+      if (promptId) await cancelPrompt(base, promptId);
       throw error;
     } finally {
-      live.close();
+      live?.close();
+      markComfyIdle(base);
     }
   },
 
